@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8"/>
+<title>台面博弈</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="game-wrap">
+    <h1>台面博弈</h1>
+
+    <div class="log-wrap">
+        <div class="log-side-buttons">
+            <button class="btn" id="btnStart">自定义</button>
+            <button class="btn" id="btnReset">重置</button>
+        </div>
+
+        <div id="log" class="top-log" aria-live="polite">
+        </div>
+
+        <div class="log-side-buttons">
+            <button class="btn" id="btnRules">规则</button>
+            <button class="btn" id="btnSettings">记分模式</button>
+        </div>
+    </div>
+
+    <div class="grid">
+        <div class="col player-panel" id="panelA">
+            <div class="status">🦊 <strong>玩家 A</strong> &nbsp; <span id="scoreA">0</span> 分</div>
+            <div class="hand-stat-text" id="statA"></div>
+            <div class="slot-title">🎴 玩家 A 手牌</div>
+            <div id="handA" class="hand-grid">
+                <div class="hand-slot empty" data-slot="0">空0</div>
+                <div class="hand-slot empty" data-slot="1">空1</div>
+                <div class="hand-slot empty" data-slot="2">空2</div>
+                <div class="hand-slot empty" data-slot="3">空3</div>
+                <div class="hand-slot empty" data-slot="4">空4</div>
+                <div class="hand-slot empty" data-slot="5">空5</div>
+                <div class="hand-slot empty" data-slot="6">空6</div>
+                <div class="hand-slot empty" data-slot="7">空7</div>
+                <div class="hand-slot empty" data-slot="8">空8</div>
+            </div>
+            <div class="player-buttons">
+                <button class="btn-player" id="btnSkillA">技能</button>
+                <button class="btn-player" id="btnPassA">跳过</button>
+            </div>
+        </div>
+
+        <div class="col">
+            <div id="controls" class="controls-box">
+                <div id="primaryRow" class="primary-row">
+                    <div class="ctrl-left" id="ctrlLeft"></div>
+                    <div class="ctrl-center" id="ctrlCenter">当前玩家：—</div>
+                    <div class="ctrl-right" id="ctrlRight"></div>
+                </div>
+                <div id="secondaryRow" class="secondary-row"></div>
+            </div>
+            <h3 style="margin:10px 0 8px;text-align:center;">🎯 桌面战场 🎯</h3>
+            <div id="table" class="tablecards"></div>
+            <div class="deck-info" id="deckcount"></div>
+        </div>
+
+        <div class="col player-panel" id="panelB">
+            <div class="status">🐻 <strong>玩家 B</strong> &nbsp; <span id="scoreB">0</span> 分</div>
+            <div class="hand-stat-text" id="statB"></div>
+            <div class="slot-title">🎴 玩家 B 手牌</div>
+            <div id="handB" class="hand-grid">
+                <div class="hand-slot empty" data-slot="0">空0</div>
+                <div class="hand-slot empty" data-slot="1">空1</div>
+                <div class="hand-slot empty" data-slot="2">空2</div>
+                <div class="hand-slot empty" data-slot="3">空3</div>
+                <div class="hand-slot empty" data-slot="4">空4</div>
+                <div class="hand-slot empty" data-slot="5">空5</div>
+                <div class="hand-slot empty" data-slot="6">空6</div>
+                <div class="hand-slot empty" data-slot="7">空7</div>
+                <div class="hand-slot empty" data-slot="8">空8</div>
+            </div>
+            <div class="player-buttons">
+                <button class="btn-player" id="btnSkillB">技能</button>
+                <button class="btn-player" id="btnPassB">跳过</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 规则弹窗 -->
+<div class="modal-overlay" id="modalRules">
+  <div class="modal-box">
+    <div class="modal-tabs">
+      <button class="modal-tab" data-tab="rules-flow">流程</button>
+      <button class="modal-tab active" data-tab="rules-cards">卡牌</button>
+      <button class="modal-tab" data-tab="rules-mech">机制</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-panel" id="rules-flow">
+        <h3>游戏流程</h3>
+        <ol>
+          <li><b>猜先：</b>双方各猜奇数/偶数，系统生成随机数 r∈[0,1]，猜对者先手。奇数护盾卡额外获得手牌保护。</li>
+          <li><b>抽卡：</b>当前玩家从牌堆抽取一张卡，置于桌面最右侧。</li>
+          <li><b>收卡：</b>当前玩家将桌面所有卡牌收入手牌，回合结束。</li>
+          <li><b>撞组：</b>桌面出现同类型卡牌时触发，有护盾则护盾保护，否则全部弃掉。</li>
+          <li><b>爆炸：</b>抽到爆炸卡，桌面卡牌全部弃掉。</li>
+          <li><b>满桌：</b>桌面达到8张卡时强制收牌。</li>
+          <li><b>游戏结束：</b>牌堆耗尽时，双方比较分数，高分者胜。</li>
+        </ol>
+      </div>
+      <div class="modal-panel active" id="rules-cards">
+        <h3>卡牌说明</h3>
+        <table class="rules-table">
+          <tr><th>卡牌</th><th>数量</th><th>面值</th><th>效果</th></tr>
+          <tr><td>普通牌</td><td>8</td><td>1-8</td><td>无特殊效果</td></tr>
+          <tr><td>双倍卡</td><td>8</td><td>1-8</td><td>计分时该组分数×2</td></tr>
+          <tr><td>透视卡</td><td>8</td><td>1-8</td><td>预览牌堆下一张，可点击直接抽取</td></tr>
+          <tr><td>夺取卡</td><td>8</td><td>1-8</td><td>从对手手牌选取一组，夺取面值最小的卡</td></tr>
+          <tr><td>替身卡</td><td>8</td><td>1-8</td><td>从自己手牌选取一组，将面值最小的卡放到桌面</td></tr>
+          <tr><td>换位卡</td><td>8</td><td>1-8</td><td>点击台面任意卡牌与其交换位置，换位卡功能可再触发</td></tr>
+          <tr><td>连击卡</td><td>8</td><td>1-8</td><td>强制再抽一张卡（牌堆保证连击卡不相邻）</td></tr>
+          <tr><td>强运卡</td><td>4</td><td>1-4</td><td>进入强运序列，连续抽牌累加运值，运≥10时收牌</td></tr>
+          <tr><td>护盾卡</td><td>8</td><td>1-8</td><td>桌面保护；匹配奇偶的护盾卡额外有手牌保护</td></tr>
+          <tr><td>爆炸卡</td><td>4</td><td>—</td><td>优先级最高，抽到后桌面全部弃掉</td></tr>
+        </table>
+      </div>
+      <div class="modal-panel" id="rules-mech">
+        <h3>核心机制</h3>
+        <ul>
+          <li><b>优先级：</b>爆炸 &gt; 撞组 &gt; 满桌(8张) &gt; 功能卡效果</li>
+          <li><b>强运序列优先级：</b>爆炸 &gt; 撞组 &gt; 牌堆空 &gt; 运≥10</li>
+          <li><b>护盾保护：</b>最后一张护盾卡左侧的卡回收，护盾及右侧弃掉</li>
+          <li><b>连击卡：</b>洗牌时保证连击卡不相邻，避免连锁触发</li>
+          <li><b>双倍卡计分：</b>该组分数×2</li>
+          <li><b>功能卡无效：</b>无法作用时取消效果，回到抽卡阶段</li>
+        </ul>
+      </div>
+    </div>
+    <button class="modal-close" data-close="modalRules">关闭</button>
+  </div>
+</div>
+
+<!-- 记分模式弹窗 -->
+<div class="modal-overlay" id="modalScore">
+  <div class="modal-box">
+    <div class="modal-tabs">
+      <button class="modal-tab" data-tab="score-mode1">模式 1</button>
+      <button class="modal-tab active" data-tab="score-mode2">模式 2</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-panel" id="score-mode1">
+        <h3>模式 1：最高分之和</h3>
+        <p>每个卡组取面值<b>最高分</b>，所有卡组分数累加。</p>
+        <p>单张卡牌：分数×2；双倍卡组：该组分数×2。</p>
+        <p class="score-desc">示例：普通牌 3,5,7 → 7分；双倍卡 2,6 → 6×2=12分</p>
+      </div>
+      <div class="modal-panel active" id="score-mode2">
+        <h3>模式 2：最高分 + 最低分之和</h3>
+        <p>每个卡组取面值<b>最高分 + 最低分</b>，所有卡组分数累加。</p>
+        <p>单张卡牌：分数×2；双倍卡组：该组分数×2。</p>
+        <p class="score-desc">示例：普通牌 3,5,7 → 3+7=10分；双倍卡 2,6 → (2+6)×2=16分</p>
+      </div>
+    </div>
+    <button class="modal-close" data-close="modalScore">关闭</button>
+  </div>
+</div>
+
+<!-- 自定义卡组弹窗 -->
+<div class="modal-overlay" id="modalCustom">
+  <div class="modal-box modal-custom-box">
+    <h3 style="margin:0 0 16px;text-align:center">自定义卡组</h3>
+    <div class="custom-grid" id="customGrid"></div>
+    <div class="custom-actions">
+      <button class="btn btn-primary" id="btnConfirmCustom">确认开始</button>
+      <button class="btn btn-secondary" data-close="modalCustom">取消</button>
+    </div>
+  </div>
+</div>
+
+<script src="./game.js"></script>
+</body>
+</html>
