@@ -62,6 +62,8 @@ const panelB = document.getElementById('panelB');
 const ctrlLeft = document.getElementById('ctrlLeft');
 const ctrlCenter = document.getElementById('ctrlCenter');
 const ctrlRight = document.getElementById('ctrlRight');
+let skillValueA = 2, skillValueB = 2;
+const MAX_SKILL = 8;
 
 function logLine(html){
   const t = new Date().toLocaleTimeString();
@@ -157,7 +159,22 @@ function updateScores(){
     scoreBEl.style.animation='scoreBounce .5s cubic-bezier(.4,0,.2,1)';
   }
 }
+function updateSkillBar(player){
+  const val = player==='A' ? skillValueA : skillValueB;
+  const fill = document.getElementById('skillFill'+player);
+  const txt = document.getElementById('skillVal'+player);
+  if(fill) fill.style.width = (val/MAX_SKILL*100)+'%';
+  if(txt) txt.textContent = val+'/8';
+}
 
+function incrementSkill(player){
+  if(player==='A'){
+    if(skillValueA < MAX_SKILL) skillValueA++;
+  } else {
+    if(skillValueB < MAX_SKILL) skillValueB++;
+  }
+  updateSkillBar(player);
+}
 function hasShieldOnTable(){
   return tableCards.some(c=>c.type===T.shield);
 }
@@ -179,6 +196,8 @@ function initGame(){
   scores={A:0,B:0};
   activeShieldParity=null;
   current=null;
+  skillValueA = 2; skillValueB = 2;
+  updateSkillBar('A'); updateSkillBar('B');
   if(!starIntervalId) spawnBackgroundStars();
   setControlsForGuess();
   updateScores();
@@ -191,7 +210,7 @@ function initGame(){
 function setControlsForGuess(){
   ctrlLeft.innerHTML='<button class="btn btn-primary" data-guess="A,odd">A猜奇数</button>'+
     '<button class="btn btn-primary" data-guess="A,even">A猜偶数</button>';
-  ctrlCenter.innerHTML='猜先阶段';
+  ctrlCenter.innerHTML='<span class="ctrl-turn">猜先阶段</span><button class="btn btn-primary" id="btnSettings">⚙ 设置</button>';
   ctrlRight.innerHTML='<button class="btn btn-primary" data-guess="B,odd">B猜奇数</button>'+
     '<button class="btn btn-primary" data-guess="B,even">B猜偶数</button>';
   secondaryRow.innerHTML='';
@@ -204,7 +223,7 @@ function setPrimaryDefault(){
   const collectDisabledB = (current!=='B'||effectProcessing) ? 'disabled' : '';
   ctrlLeft.innerHTML='<button class="btn btn-primary" data-action="draw" data-player="A" '+drawDisabledA+'>A抽卡</button>'+
     '<button class="btn btn-primary" data-action="collect" data-player="A" '+collectDisabledA+'>A收卡</button>';
-  ctrlCenter.innerHTML='当前玩家：<strong>'+(current||'—')+'</strong>';
+  ctrlCenter.innerHTML='<span class="ctrl-turn">当前为：<strong>'+(current||'—')+'</strong></span><button class="btn btn-primary" id="btnSettings">⚙ 设置</button>';
   ctrlRight.innerHTML='<button class="btn btn-primary" data-action="draw" data-player="B" '+drawDisabledB+'>B抽卡</button>'+
     '<button class="btn btn-primary" data-action="collect" data-player="B" '+collectDisabledB+'>B收卡</button>';
   secondaryRow.innerHTML='';
@@ -447,6 +466,7 @@ function endTurnNormally(){
   setPrimaryDefault();
   renderAll();
   logHighlight('轮到 '+current+' 的回合');
+  incrementSkill(current);
   updateTurnPanelHighlight();
 }
 
@@ -457,6 +477,7 @@ async function startLuckySequence(player){
   setPrimaryDefault();
   const luckyIdx=tableCards.length-1;
   logImportant(player+' 进入强运序列：运 = 0');
+  await playSfx('lucky');
   let yun=0;
 
   while(true){
@@ -470,6 +491,8 @@ async function startLuckySequence(player){
 
     if(card.type===T.bomb){
       logImportant('运='+yun+'<10，强运中爆炸：强运及以后弃掉，前面收牌！');
+      await playSfx('bomb');
+      incrementSkill(player);
       await bombExplodeAnimate();
       const leftCards=tableCards.slice(0,luckyIdx);
       const rightCards=tableCards.slice(luckyIdx);
@@ -486,6 +509,8 @@ async function startLuckySequence(player){
 
     if(checkDuplicateWithNew()){
       logImportant('运='+yun+'<10，强运中撞组：台面卡牌回收进手牌！');
+      await playSfx('collision');
+      incrementSkill(player);
       const count=tableCards.length;
       for(let c of tableCards) placeCardIntoHand(player,c);
       tableCards=[];
@@ -540,7 +565,21 @@ function applySubHighlights(){
   });
 }
 
-function handleStealEffect(){
+function showShieldModal(opponent,shieldCards){
+  return new Promise((resolve)=>{
+    document.getElementById('shieldTitle').textContent=opponent+' 有护盾卡！';
+    document.getElementById('shieldMsg').textContent='是否使用护盾保护手牌？使用将弃掉面值最小的护盾。';
+    const modal=document.getElementById('modalShield');
+    const btnYes=document.getElementById('btnShieldYes');
+    const btnNo=document.getElementById('btnShieldNo');
+    const onYes=()=>{ modal.classList.remove('show'); btnYes.removeEventListener('click',onYes); btnNo.removeEventListener('click',onNo); resolve(true); };
+    const onNo=()=>{ modal.classList.remove('show'); btnYes.removeEventListener('click',onYes); btnNo.removeEventListener('click',onNo); resolve(false); };
+    btnYes.addEventListener('click',onYes);
+    btnNo.addEventListener('click',onNo);
+    modal.classList.add('show');
+  });
+}
+async function handleStealEffect(){
   const opponent=getOpponent(current);
   if(hands[opponent].length===0){
     log(opponent+' 手牌为空，夺取卡无法使用，取消效果');
@@ -550,7 +589,7 @@ function handleStealEffect(){
     c.type===T.shield && c.value!==null && (c.value%2===1)===(activeShieldParity==='odd')
   );
   if(shieldCards.length>0){
-    const use=confirm(opponent+' 有护盾卡，是否使用护盾保护手牌？\n确定=使用（弃掉面值最小的护盾）\n取消=不使用（对方可自由夺取）');
+    const use=await showShieldModal(opponent,shieldCards);
     if(use){
       shieldCards.sort((a,b)=>(a.value||0)-(b.value||0));
       const smallest=shieldCards[0];
@@ -630,6 +669,8 @@ async function handleTableStateCheck(player){
   const card=tableCards[tableCards.length-1];
   if(card.type===T.bomb){
     logImportant('爆炸！台面全部弃掉！');
+    await playSfx('bomb');
+    incrementSkill(player);
     await bombExplodeAnimate();
     discardTableCards();
     renderAll();
@@ -640,6 +681,8 @@ async function handleTableStateCheck(player){
   }
   if(checkDuplicateWithNew()){
     logImportant('撞组！');
+    await playSfx('collision');
+    incrementSkill(player);
     const lastIdx=tableCards.length-1;
     if(hasShieldOnTable()){ handleShieldProtection(player); }
     else{ discardTableCards(); }
@@ -685,6 +728,7 @@ async function drawCardFromDeck(){
   tableCards.push(card);
   peekPreviewData=null;
   log(current+' 抽牌：'+card.typeName+(card.value!==null?' '+card.value:''));
+  await playSfx('draw');
   renderAll();
   const stateResult=await handleTableStateCheck(current);
   if(stateResult==='end') return 'end';
@@ -708,13 +752,14 @@ async function handlePeekDraw(){
   renderAll();
 }
 
-function collect(player){
+async function collect(player){
   if(tableCards.length===0){ log('台面为空，无牌可收');return; }
   const count=tableCards.length;
   for(let c of tableCards) placeCardIntoHand(player,c);
   tableCards=[];
   peekPreviewData=null;
   log(player+' 收牌：'+count+' 张');
+  await playSfx('collect');
   renderAll();
   endTurnNormally();
 }
@@ -779,7 +824,8 @@ const BUTTON_ACTIONS = {
   btnStart: ()=>openCustomModal(),
   btnReset: ()=>{ initGame(); log('游戏已重置'); },
   btnRules: ()=>openModal('modalRules'),
-  btnSettings: ()=>openModal('modalScore'),
+  btnSettings: ()=>openModal('modalSettings'),
+  btnScoreMode: ()=>openModal('modalScore'),
   btnConfirmCustom: ()=>confirmCustomStart(),
   btnSkillA: ()=>log('玩家A技能：功能待添加'),
   btnPassA: ()=>log('玩家A跳过：功能待添加'),
@@ -972,6 +1018,246 @@ async function handlePendingSwap(tableCardEl){
   renderAll();
 }
 
+let bgmAutoStarted = false;
+function startRandomBgm(){
+  if(bgmAutoStarted) return;
+  bgmAutoStarted = true;
+  if(!audioCtx){ initAudioSystem(); }
+  if(!audioCtx) return;
+  if(audioCtx.state==='suspended'){ audioCtx.resume().catch(()=>{}); }
+  const cats = Object.keys(BGM_TRACKS);
+  const randomCat = cats[Math.floor(Math.random()*cats.length)];
+  const tracks = BGM_TRACKS[randomCat];
+  const randomIdx = Math.floor(Math.random()*tracks.length);
+  bgmCat = randomCat; bgmIdx = randomIdx;
+  playBgmTrack(bgmCat, bgmIdx);
+  document.querySelectorAll('.bgm-cat-btn').forEach(b=>{
+    b.classList.toggle('active', b.dataset.cat===bgmCat);
+  });
+  renderBgmTracklist();
+  logHighlight('🎵 随机播放：'+tracks[randomIdx].name);
+}
+
 window.addEventListener('load',()=>{
   initGame();
+  initAudioSystem();
+  initSettingsUI();
+  document.addEventListener('click', startRandomBgm, {once:true});
 });
+
+/* ========== 音频系统 ========== */
+let audioCtx=null, bgmGain=null, bgmOsc=[], bgmPlaying=false, bgmVolume=0.5;
+let bgmCat='hakimi', bgmIdx=0, bgmTimeout=null, bgmNoteIdx=0, bgmTotalNotes=0, bgmProgressTimer=null;
+
+const BGM_TRACKS={
+  hakimi:[
+    {name:'🐱 跳跃猫咪',dur:'0:45',notes:[523,659,784,659,523,440,392,523,587,659,523,440,392,349,330,392],tempo:0.18},
+    {name:'🐱 毛球圆舞曲',dur:'0:50',notes:[440,523,587,659,784,880,784,659,587,523,440,392,349,330,294,330],tempo:0.16},
+    {name:'🐱 午后阳光',dur:'0:42',notes:[392,440,523,392,440,523,587,523,440,392,349,330,294,330,349,392],tempo:0.2},
+    {name:'🐱 小鱼干之歌',dur:'0:48',notes:[330,392,440,494,523,587,523,494,440,392,440,494,523,440,392,330],tempo:0.17},
+    {name:'🐱 窗台小憩',dur:'0:38',notes:[587,523,494,440,392,349,330,349,392,440,494,523,587,659,587,523],tempo:0.19},
+  ],
+  modern:[
+    {name:'🎹 晨光',dur:'1:00',notes:[262,330,392,330,262,330,392,523,392,330,262,294,330,262,220,262],tempo:0.35},
+    {name:'🎹 星空漫步',dur:'0:55',notes:[330,392,440,392,330,294,262,294,330,392,440,523,440,392,330,294],tempo:0.3},
+    {name:'🎹 静谧之湖',dur:'0:48',notes:[196,262,330,262,196,262,330,392,330,262,196,220,247,262,294,330],tempo:0.32},
+    {name:'🎹 雨后初晴',dur:'0:52',notes:[294,349,392,440,349,392,440,523,440,392,349,294,262,294,330,349],tempo:0.33},
+    {name:'🎹 远山淡影',dur:'0:44',notes:[220,262,294,330,392,330,294,262,220,247,262,294,330,262,220,196],tempo:0.36},
+  ],
+  classical:[
+    {name:'🎻 小步舞曲',dur:'1:10',notes:[392,440,494,523,587,523,494,440,392,440,494,523,587,659,587,523,494,440,392,349,330,349,392,440],tempo:0.22},
+    {name:'🎻 月光奏鸣曲',dur:'1:05',notes:[262,330,349,392,440,392,349,330,262,330,349,392,349,330,262,294,330,262,247,262],tempo:0.25},
+    {name:'🎻 春之圆舞曲',dur:'0:55',notes:[523,587,659,784,880,784,659,587,523,494,523,587,659,587,523,494,440,392,349,330],tempo:0.2},
+    {name:'🎻 G弦咏叹调',dur:'1:02',notes:[196,262,330,349,392,440,494,523,494,440,392,349,330,294,262,330,294,262,247,220,196,247,262,294],tempo:0.24},
+    {name:'🎻 卡农片段',dur:'0:58',notes:[262,330,392,440,523,440,392,330,262,330,392,440,523,587,523,440,392,440,523,494,440,392,349,330],tempo:0.21},
+  ]
+};
+
+async function playSfx(type){
+  if(!audioCtx){ initAudioSystem(); }
+  if(!audioCtx) return;
+  if(audioCtx.state==='suspended'){ await audioCtx.resume(); }
+  const now=audioCtx.currentTime;
+  switch(type){
+    case 'draw':{
+      const o=audioCtx.createOscillator(); const g=audioCtx.createGain();
+      o.type='sine'; o.frequency.setValueAtTime(1200,now); o.frequency.exponentialRampToValueAtTime(800,now+0.05);
+      g.gain.setValueAtTime(0.12,now); g.gain.exponentialRampToValueAtTime(0.001,now+0.08);
+      o.connect(g); g.connect(audioCtx.destination); o.start(now); o.stop(now+0.1);
+    }break;
+    case 'collect':{
+      [523,659,784].forEach((f,i)=>{
+        const o=audioCtx.createOscillator(); const g=audioCtx.createGain();
+        o.type='triangle'; o.frequency.value=f;
+        const t=now+i*0.08;
+        g.gain.setValueAtTime(0.12,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.15);
+        o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t+0.15);
+      });
+    }break;
+    case 'bomb':{
+      const bufferSize=audioCtx.sampleRate*0.3;
+      const buffer=audioCtx.createBuffer(1,bufferSize,audioCtx.sampleRate);
+      const data=buffer.getChannelData(0);
+      for(let i=0;i<bufferSize;i++){ data[i]=(Math.random()*2-1)*Math.pow(1-i/bufferSize,2); }
+      const src=audioCtx.createBufferSource(); src.buffer=buffer;
+      const g=audioCtx.createGain(); const filter=audioCtx.createBiquadFilter();
+      filter.type='lowpass'; filter.frequency.setValueAtTime(400,now); filter.frequency.exponentialRampToValueAtTime(50,now+0.3);
+      g.gain.setValueAtTime(0.25,now); g.gain.exponentialRampToValueAtTime(0.001,now+0.3);
+      src.connect(filter); filter.connect(g); g.connect(audioCtx.destination); src.start(now); src.stop(now+0.3);
+    }break;
+    case 'collision':{
+      [300,350].forEach(f=>{
+        const o=audioCtx.createOscillator(); const g=audioCtx.createGain();
+        o.type='square'; o.frequency.value=f;
+        g.gain.setValueAtTime(0.1,now); g.gain.exponentialRampToValueAtTime(0.001,now+0.15);
+        o.connect(g); g.connect(audioCtx.destination); o.start(now); o.stop(now+0.15);
+      });
+    }break;
+    case 'lucky':{
+      for(let i=0;i<5;i++){
+        const o=audioCtx.createOscillator(); const g=audioCtx.createGain();
+        o.type='sine'; o.frequency.value=800+Math.random()*1200;
+        const t=now+Math.random()*0.3;
+        g.gain.setValueAtTime(0.07,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.1);
+        o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t+0.1);
+      }
+    }break;
+  }
+}
+
+function initAudioSystem(){
+  try{
+    if(audioCtx) return;
+    audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+    bgmGain=audioCtx.createGain();
+    bgmGain.gain.value=bgmVolume;
+    bgmGain.connect(audioCtx.destination);
+  }catch(e){console.warn('AudioContext init failed:',e);}
+}
+
+function stopBgm(){
+  bgmOsc.forEach(o=>{try{o.stop()}catch(e){}});
+  bgmOsc=[];
+  if(bgmTimeout){clearTimeout(bgmTimeout);bgmTimeout=null;}
+  if(bgmProgressTimer){clearInterval(bgmProgressTimer);bgmProgressTimer=null;}
+  bgmPlaying=false;
+  updateBgmUI();
+}
+
+function playBgmTrack(cat,idx){
+  stopBgm();
+  if(!audioCtx){initAudioSystem();}
+  if(!audioCtx) return;
+  if(audioCtx.state==='suspended'){
+    audioCtx.resume().then(()=>{
+      playBgmTrackInner(cat,idx);
+    }).catch(()=>{});
+    return;
+  }
+  playBgmTrackInner(cat,idx);
+}
+function playBgmTrackInner(cat,idx){
+  bgmCat=cat; bgmIdx=idx; bgmNoteIdx=0;
+  const track=BGM_TRACKS[cat][idx];
+  bgmTotalNotes=track.notes.length;
+  const notes=track.notes, tempo=track.tempo;
+  function playNext(){
+    if(!bgmPlaying) return;
+    const freq=notes[bgmNoteIdx%notes.length];
+    const osc=audioCtx.createOscillator();
+    const gain=audioCtx.createGain();
+    osc.type=cat==='hakimi'?'triangle':cat==='modern'?'sine':'triangle';
+    osc.frequency.value=freq;
+    gain.gain.value=0;
+    gain.gain.linearRampToValueAtTime(0.15,tempo*0.05+audioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(0,tempo*0.7+audioCtx.currentTime);
+    osc.connect(gain); gain.connect(bgmGain);
+    osc.start(); osc.stop(audioCtx.currentTime+tempo*0.8);
+    bgmOsc.push(osc);
+    bgmNoteIdx++;
+    updateBgmProgress();
+    bgmTimeout=setTimeout(playNext,tempo*1000);
+  }
+  bgmPlaying=true;
+  playNext();
+  bgmProgressTimer=setInterval(updateBgmProgress,200);
+  updateBgmUI();
+}
+
+function updateBgmProgress(){
+  const fill=document.getElementById('bgmProgressFill');
+  if(fill){
+    const pct=bgmPlaying?Math.min(100,(bgmNoteIdx/bgmTotalNotes)*100):0;
+    fill.style.width=pct+'%';
+  }
+}
+
+function toggleBgm(){
+  if(bgmPlaying){stopBgm();}else{playBgmTrack(bgmCat,bgmIdx);}
+}
+
+function setBgmVolume(val){
+  bgmVolume=val/100;
+  if(bgmGain) bgmGain.gain.value=bgmVolume;
+  const el=document.getElementById('volumeVal');
+  if(el) el.textContent=val+'%';
+}
+
+function updateBgmUI(){
+  const playBtn=document.getElementById('bgmPlay');
+  const nowEl=document.getElementById('bgmNow');
+  if(playBtn) playBtn.textContent=bgmPlaying?'||':'▶';
+  if(nowEl){
+    nowEl.textContent=bgmPlaying?BGM_TRACKS[bgmCat][bgmIdx].name:'未播放';
+  }
+  renderBgmTracklist();
+}
+
+function renderBgmTracklist(){
+  const list=document.getElementById('bgmTracklist');
+  if(!list) return;
+  const tracks=BGM_TRACKS[bgmCat];
+  list.innerHTML=tracks.map((t,i)=>
+    '<div class="bgm-track'+(bgmPlaying&&bgmIdx===i?' playing':'')+'" data-bgm-idx="'+i+'">'+
+    '<span class="track-num">'+(i+1)+'</span>'+
+    '<span class="track-name">'+t.name+'</span>'+
+    '<span class="track-dur">'+t.dur+'</span></div>'
+  ).join('');
+}
+
+/* ========== 设置界面交互 ========== */
+function initSettingsUI(){
+  const volSlider=document.getElementById('volumeSlider');
+  if(volSlider) volSlider.addEventListener('input',()=>setBgmVolume(volSlider.value));
+  document.addEventListener('click',e=>{
+    const catBtn=e.target.closest('.bgm-cat-btn');
+    if(catBtn){
+      document.querySelectorAll('.bgm-cat-btn').forEach(b=>b.classList.remove('active'));
+      catBtn.classList.add('active');
+      bgmCat=catBtn.dataset.cat; bgmIdx=0;
+      if(bgmPlaying) playBgmTrack(bgmCat,0); else renderBgmTracklist();
+      return;
+    }
+    const trackEl=e.target.closest('.bgm-track');
+    if(trackEl){
+      playBgmTrack(bgmCat,parseInt(trackEl.dataset.bgmIdx));
+      return;
+    }
+    const btn=e.target.closest('#bgmPlay,#bgmPrev,#bgmNext');
+    if(btn){
+      if(btn.id==='bgmPlay') toggleBgm();
+      else{
+        const tracks=BGM_TRACKS[bgmCat];
+        bgmIdx=btn.id==='bgmPrev'?(bgmIdx-1+tracks.length)%tracks.length:(bgmIdx+1)%tracks.length;
+        playBgmTrack(bgmCat,bgmIdx);
+      }
+      return;
+    }
+    const toggleEl=e.target.closest('.settings-toggle');
+    if(toggleEl){
+      document.querySelectorAll('.settings-toggle').forEach(t=>t.classList.remove('active'));
+      toggleEl.classList.add('active');
+    }
+  });
+  renderBgmTracklist();
+}
