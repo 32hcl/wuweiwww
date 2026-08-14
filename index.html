@@ -4,12 +4,14 @@
 <meta charset="utf-8"/>
 <title>台面博弈</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Lilita+One&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./style.css">
+
 </head>
 <body>
 <div class="game-wrap">
-    <h1>台面博弈</h1>
-
     <div class="log-wrap">
         <div class="log-side-buttons">
             <button class="btn" id="btnStart">自定义</button>
@@ -21,7 +23,7 @@
 
         <div class="log-side-buttons">
             <button class="btn" id="btnRules">规则</button>
-            <button class="btn" id="btnSettings">记分模式</button>
+            <button class="btn" id="btnScoreMode">记分模式</button>
         </div>
     </div>
 
@@ -45,13 +47,21 @@
                 <button class="btn-player" id="btnSkillA">技能</button>
                 <button class="btn-player" id="btnPassA">跳过</button>
             </div>
+                        <div class="skill-bar-wrap">
+                <span class="skill-bar-label">⚡</span>
+                <div class="skill-bar-track">
+                    <div class="skill-bar-fill" id="skillFillA" style="width:25%"></div>
+                </div>
+                <span class="skill-bar-val" id="skillValA">2/8</span>
+            </div>
         </div>
+
 
         <div class="col">
             <div id="controls" class="controls-box">
                 <div id="primaryRow" class="primary-row">
                     <div class="ctrl-left" id="ctrlLeft"></div>
-                    <div class="ctrl-center" id="ctrlCenter">当前玩家：—</div>
+                    <div class="ctrl-center" id="ctrlCenter"><span class="ctrl-turn">当前为：—</span></div>
                     <div class="ctrl-right" id="ctrlRight"></div>
                 </div>
                 <div id="secondaryRow" class="secondary-row"></div>
@@ -76,12 +86,81 @@
                 <div class="hand-slot empty" data-slot="7">空7</div>
                 <div class="hand-slot empty" data-slot="8">空8</div>
             </div>
+                                    <div class="skill-bar-wrap">
+                <span class="skill-bar-label">⚡</span>
+                <div class="skill-bar-track">
+                    <div class="skill-bar-fill" id="skillFillB" style="width:25%"></div>
+                </div>
+                <span class="skill-bar-val" id="skillValB">2/8</span>
+            </div>
             <div class="player-buttons">
                 <button class="btn-player" id="btnSkillB">技能</button>
                 <button class="btn-player" id="btnPassB">跳过</button>
             </div>
         </div>
+
+        </div>
     </div>
+    
+<!-- 设置弹窗 -->
+<div class="modal-overlay" id="modalSettings">
+  <div class="modal-box">
+    <div class="modal-tabs">
+      <button class="modal-tab active" data-tab="settings-game">🎮 游戏模式</button>
+      <button class="modal-tab" data-tab="settings-sound">🔊 音效设置</button>
+      <button class="modal-tab" data-tab="settings-about">💌 致玩家</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-panel active" id="settings-game">
+        <h3>游戏模式</h3>
+        <div class="settings-toggle-group">
+          <button class="settings-toggle active" id="togglePVP" data-mode="pvp">
+            <span class="toggle-icon">⚔️</span><span class="toggle-label">PVP 对战</span>
+            <span class="toggle-desc">双人本地对战</span>
+          </button>
+          <button class="settings-toggle" id="togglePVE" data-mode="pve">
+            <span class="toggle-icon">🤖</span><span class="toggle-label">PVE 人机</span>
+            <span class="toggle-desc">挑战 AI 对手</span>
+          </button>
+        </div>
+        <p class="settings-note">⚠️ PVE 模式开发中，敬请期待</p>
+      </div>
+      <div class="modal-panel" id="settings-sound">
+        <h3>音效设置</h3>
+        <div class="sound-control">
+          <label class="sound-label">🔈 音量 <span class="volume-val" id="volumeVal">50%</span></label>
+          <input type="range" class="volume-slider" id="volumeSlider" min="0" max="100" value="50">
+        </div>
+        <div class="sound-control">
+          <label class="sound-label">🎵 BGM 选择</label>
+          <div class="bgm-categories">
+            <button class="bgm-cat-btn active" data-cat="hakimi">🐱 哈基米</button>
+            <button class="bgm-cat-btn" data-cat="modern">🎹 现代纯音</button>
+            <button class="bgm-cat-btn" data-cat="classical">🎻 古典纯音</button>
+          </div>
+        </div>
+        <div class="bgm-tracklist" id="bgmTracklist"></div>
+        <div class="bgm-progress"><div class="bgm-progress-fill" id="bgmProgressFill"></div></div>
+        <div class="bgm-player">
+          <button class="bgm-btn" id="bgmPrev">◀◀</button>
+          <button class="bgm-btn bgm-play" id="bgmPlay">▶</button>
+          <button class="bgm-btn" id="bgmNext">▶▶</button>
+          <span class="bgm-now" id="bgmNow">未播放</span>
+        </div>
+      </div>
+      <div class="modal-panel" id="settings-about">
+        <h3>💌 致玩家</h3>
+        <div class="about-content">
+          <p>感谢你来到这个小小的卡牌世界 🃏</p>
+          <p>作者 ： 32%Hcl大王</p>
+          <p>https://github.com/32hcl/fwu-T-A-T</p>
+          <p>欢迎点赞助力，愿好运与你同在 ✨</p>
+          <p class="about-sign">— 开发者</p>
+        </div>
+      </div>
+    </div>
+    <button class="modal-close" data-close="modalSettings">关闭</button>
+  </div>
 </div>
 
 <!-- 规则弹窗 -->
@@ -169,7 +248,19 @@
     <div class="custom-grid" id="customGrid"></div>
     <div class="custom-actions">
       <button class="btn btn-primary" id="btnConfirmCustom">确认开始</button>
-      <button class="btn btn-secondary" data-close="modalCustom">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 护盾保护弹窗 -->
+<div class="modal-overlay" id="modalShield">
+  <div class="modal-box" style="max-width:360px;text-align:center;">
+    <div style="font-size:48px;margin-bottom:8px;">🛡️</div>
+    <h3 id="shieldTitle" style="margin:0 0 12px;">护盾保护</h3>
+    <p id="shieldMsg" style="font-size:15px;color:#5d4037;margin-bottom:16px;"></p>
+    <div style="display:flex;gap:12px;justify-content:center;">
+      <button class="btn btn-primary" id="btnShieldYes" style="min-width:100px;">🛡️ 使用护盾</button>
+      <button class="btn btn-secondary" id="btnShieldNo" style="min-width:100px;">✖ 不使用</button>
     </div>
   </div>
 </div>
