@@ -4,9 +4,9 @@
 <meta charset="utf-8"/>
 <title>台面博弈</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Lilita+One&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.loli.net">
+<link rel="preconnect" href="https://gstatic.loli.net" crossorigin>
+<link href="https://fonts.loli.net/css2?family=ZCOOL+KuaiLe&family=Lilita+One&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./style.css">
 
 </head>
@@ -23,7 +23,7 @@
 
         <div class="log-side-buttons">
             <button class="btn" id="btnRules">规则</button>
-            <button class="btn" id="btnScoreMode">记分模式</button>
+            <button class="btn" id="btnScoreMode">游戏模式</button>
         </div>
     </div>
 
@@ -42,10 +42,8 @@
                 <div class="hand-slot empty" data-slot="6">空6</div>
                 <div class="hand-slot empty" data-slot="7">空7</div>
                 <div class="hand-slot empty" data-slot="8">空8</div>
-            </div>
-            <div class="player-buttons">
-                <button class="btn-player" id="btnSkillA">技能</button>
-                <button class="btn-player" id="btnPassA">跳过</button>
+            
+
             </div>
                         <div class="skill-bar-wrap">
                 <span class="skill-bar-label">⚡</span>
@@ -53,6 +51,10 @@
                     <div class="skill-bar-fill" id="skillFillA" style="width:25%"></div>
                 </div>
                 <span class="skill-bar-val" id="skillValA">2/8</span>
+            </div>
+              <div class="player-buttons">
+                <button class="btn-player" id="btnSkillA">技能</button>
+
             </div>
         </div>
 
@@ -95,7 +97,7 @@
             </div>
             <div class="player-buttons">
                 <button class="btn-player" id="btnSkillB">技能</button>
-                <button class="btn-player" id="btnPassB">跳过</button>
+
             </div>
         </div>
 
@@ -133,12 +135,7 @@
         </div>
         <div class="sound-control">
           <label class="sound-label">🎵 BGM 选择</label>
-          <div class="bgm-categories">
-            <button class="bgm-cat-btn active" data-cat="hakimi">🐱 哈基米</button>
-            <button class="bgm-cat-btn" data-cat="modern">🎹 现代纯音</button>
-            <button class="bgm-cat-btn" data-cat="classical">🎻 古典纯音</button>
           </div>
-        </div>
         <div class="bgm-tracklist" id="bgmTracklist"></div>
         <div class="bgm-progress"><div class="bgm-progress-fill" id="bgmProgressFill"></div></div>
         <div class="bgm-player">
@@ -216,28 +213,69 @@
   </div>
 </div>
 
-<!-- 记分模式弹窗 -->
-<div class="modal-overlay" id="modalScore">
-  <div class="modal-box">
+<!-- 游戏模式弹窗 -->
+<div class="modal-overlay" id="modalGame">
+  <div class="modal-box modal-game-box">
     <div class="modal-tabs">
-      <button class="modal-tab" data-tab="score-mode1">模式 1</button>
-      <button class="modal-tab active" data-tab="score-mode2">模式 2</button>
+      <button class="modal-tab" data-tab="score">计分模式</button>
+      <button class="modal-tab" data-tab="skill">技能模式</button>
     </div>
     <div class="modal-body">
-      <div class="modal-panel" id="score-mode1">
-        <h3>模式 1：最高分之和</h3>
-        <p>每个卡组取面值<b>最高分</b>，所有卡组分数累加。</p>
-        <p>单张卡牌：分数×2；双倍卡组：该组分数×2。</p>
-        <p class="score-desc">示例：普通牌 3,5,7 → 7分；双倍卡 2,6 → 6×2=12分</p>
+      <div class="modal-panel" id="score-panel">
+        <h3>计分模式</h3>
+        <div class="settings-toggle-group">
+          <button class="settings-toggle" id="toggleScore1" data-score="1">
+            <span class="toggle-icon">📊</span><span class="toggle-label">模式 1</span>
+            <span class="toggle-desc">最高分之和</span>
+          </button>
+          <button class="settings-toggle active" id="toggleScore2" data-score="2">
+            <span class="toggle-icon">📈</span><span class="toggle-label">模式 2</span>
+            <span class="toggle-desc">最高分+最低分之和</span>
+          </button>
+        </div>
+        <p class="score-desc" id="scoreDetail">每个卡组取面值最高分+最低分，所有卡组分数累加。单张卡牌：分数×2；双倍卡组：该组分数×2。</p>
+        <div class="score-examples">
+          <h4>📋 计分示例</h4>
+          <div class="score-example-grid">
+            <div class="score-example-card">
+              <div class="se-title">模式 1 — 最高分之和</div>
+              <div class="se-case">普通牌 3,5,7 → <b>7分</b></div>
+              <div class="se-case">单张牌 6 → 6×2=<b>12分</b></div>
+              <div class="se-case">普通牌 2,8 + 双倍 → <b>8+8×2=24分</b></div>
+              <div class="se-case">单张牌 5 + 双倍 → <b>5×2+5×2=20分</b></div>
+            </div>
+            <div class="score-example-card">
+              <div class="se-title">模式 2 — 最高分+最低分之和</div>
+              <div class="se-case">普通牌 3,5,7 → 3+7=<b>10分</b></div>
+              <div class="se-case">单张牌 6 → 6×2=<b>12分</b></div>
+              <div class="se-case">普通牌 2,8 + 双倍 → <b>2+8+(2+8)×2=30分</b></div>
+              <div class="se-case">单张牌 5 + 双倍 → <b>5×2+5×2=20分</b></div>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="modal-panel active" id="score-mode2">
-        <h3>模式 2：最高分 + 最低分之和</h3>
-        <p>每个卡组取面值<b>最高分 + 最低分</b>，所有卡组分数累加。</p>
-        <p>单张卡牌：分数×2；双倍卡组：该组分数×2。</p>
-        <p class="score-desc">示例：普通牌 3,5,7 → 3+7=10分；双倍卡 2,6 → (2+6)×2=16分</p>
+      <div class="modal-panel" id="skill-panel" style="display:none">
+        <h3>技能模式</h3>
+        <div class="settings-toggle-group">
+          <button class="settings-toggle active" id="toggleSkill0" data-skill="0">
+            <span class="toggle-icon">🎯</span><span class="toggle-label">全技能</span>
+            <span class="toggle-desc">全部12个技能可用</span>
+          </button>
+          <button class="settings-toggle" id="toggleSkill1" data-skill="1">
+            <span class="toggle-icon">🎲</span><span class="toggle-label">随机分配</span>
+            <span class="toggle-desc">开局随机4个技能</span>
+          </button>
+          <button class="settings-toggle" id="toggleSkill2" data-skill="2">
+            <span class="toggle-icon">🤝</span><span class="toggle-label">轮流选择</span>
+            <span class="toggle-desc">后手先选，交替选4个</span>
+          </button>
+        </div>
+        <div class="skill-list-preview" id="skillListPreview">
+          <h4>⚡ 全部 12 个技能</h4>
+        </div>
       </div>
     </div>
-    <button class="modal-close" data-close="modalScore">关闭</button>
+    <button class="modal-close" data-close="modalGame">关闭</button>
   </div>
 </div>
 
@@ -249,6 +287,34 @@
     <div class="custom-actions">
       <button class="btn btn-primary" id="btnConfirmCustom">确认开始</button>
     </div>
+  </div>
+</div>
+
+<!-- 技能选择弹窗 -->
+<div class="modal-overlay" id="modalSkill">
+  <div class="modal-box modal-skill-box">
+    <h3 id="skillModalTitle">⚡ 技能选择</h3>
+    <div class="skill-modal-grid" id="skillModalGrid"></div>
+    <button class="modal-close" data-close="modalSkill">关闭</button>
+  </div>
+</div>
+
+<!-- 技能选择阶段弹窗 -->
+<div class="modal-overlay" id="modalDraft">
+  <div class="modal-box modal-draft-box">
+    <h3 id="draftTitle">⚔️ 技能选择阶段</h3>
+    <div class="draft-layout">
+      <div class="draft-player-panel" id="draftPanelA">
+        <div class="draft-player-name">🐱 玩家 A</div>
+        <div class="draft-slots" id="draftSlotsA"></div>
+      </div>
+      <div class="draft-pool" id="draftPool"></div>
+      <div class="draft-player-panel" id="draftPanelB">
+        <div class="draft-player-name">🐻 玩家 B</div>
+        <div class="draft-slots" id="draftSlotsB"></div>
+      </div>
+    </div>
+    <div class="draft-info" id="draftInfo"></div>
   </div>
 </div>
 
