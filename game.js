@@ -4,27 +4,39 @@ const PLAYERS = ['A','B'];
 const SENTINEL = { min: 999, max: 0 };
 
 const fixedSlotOrder = [
-  {key:T.normal, name:'普通牌'},
-  {key:T.double, name:'双倍卡'},
-  {key:T.peek,   name:'透视卡'},
-  {key:T.steal,  name:'夺取卡'},
-  {key:T.sub,    name:'替身卡'},
-  {key:T.swap,   name:'换位卡'},
-  {key:T.combo,  name:'连击卡'},
-  {key:T.lucky,  name:'强运卡'},
-  {key:T.shield, name:'护盾卡'}
+  {key:T.normal, name:'📋 普通牌'},
+  {key:T.double, name:'✌️ 双倍卡'},
+  {key:T.peek,   name:'👁️ 透视卡'},
+  {key:T.steal,  name:'🤏 夺取卡'},
+  {key:T.sub,    name:'🫥 替身卡'},
+  {key:T.swap,   name:'🔄 换位卡'},
+  {key:T.combo,  name:'⚡ 连击卡'},
+  {key:T.lucky,  name:'🍀 强运卡'},
+  {key:T.shield, name:'🛡️ 护盾卡'}
 ];
 
 let deck = [], tableCards = [], hands = {A:[], B:[]};
 let scores = {A:0, B:0};
 let discarded = 0;
 let current = null, gameOver = false, guessPhase = true;
+let turnCount = 0;
 let inLuckyPhase = false, effectProcessing = false;
 let activeShieldParity = null;
 let pendingMode = null;
 let peekPreviewData = null;
 let autoDrawTimeoutId = null;
 let scoreMode = 2;
+let skillMode = 0;
+let mediocrityA=false, mediocrityB=false;
+let suppressCountA=0, suppressCountB=0;
+let blessing1A=false, blessing1B=false;
+let blessing2A=false, blessing2B=false;
+let reincarnationA=false, reincarnationB=false;
+let reincarnationBonusA=0, reincarnationBonusB=0;
+let skillUsedA=false, skillUsedB=false;
+let pendingSkill=null;
+let draftPhase=false, draftPlayer=null, draftAvailable=[], draftPickCount=0;
+let playerSkillsA=[], playerSkillsB=[];
 
 const cardCounts = {
   [T.normal]:8, [T.double]:8, [T.peek]:8, [T.steal]:8,
@@ -65,6 +77,21 @@ const ctrlRight = document.getElementById('ctrlRight');
 let skillValueA = 2, skillValueB = 2;
 const MAX_SKILL = 8;
 
+const SKILL_LIST = [
+  { id:'stealBook',    name:'📖 盗书',   cost:5, desc:'夺取对手手牌中面值最大的卡', needSelect:false },
+  { id:'mediocrity',   name:'😐 平庸',   cost:3, desc:'下一张抽卡效果无效化（无法防爆炸），回合结束回复4能量', needSelect:false },
+  { id:'generosity',   name:'🎁 慷慨',   cost:3, desc:'选一组，最小面值卡给对方；对方随机失去最大面值卡', needSelect:true },
+  { id:'insight',      name:'🔍 洞察',   cost:2, desc:'预览牌堆顶部两张卡（可点击直接抽取）', needSelect:false },
+  { id:'harvest',      name:'🌾 丰收',   cost:6, desc:'连续抽两张卡（无视bomb/撞组），强制收牌，爆炸卡丢弃', needSelect:false },
+  { id:'blessing1',    name:'🙏 护佑Ⅰ', cost:3, desc:'本回合无视爆炸并强制收卡，撞组时随机一组失去最大卡', needSelect:false },
+  { id:'blessing2',    name:'🙏 护佑Ⅱ', cost:3, desc:'本回合无视撞组并强制收卡，爆炸时随机一组失去最大卡', needSelect:false },
+  { id:'suppress',     name:'⛓️ 压制',   cost:3, desc:'对手下回合强制抽3张牌（爆炸卡丢弃），然后结束回合', needSelect:false },
+  { id:'reincarnation',name:'🔁 轮回',   cost:5, desc:'每抽卡积分+面值，直到撞组/爆炸/收卡；桌面卡倒序回牌堆；收卡可额外选一张桌面卡加分', needSelect:false },
+  { id:'sacrifice1',   name:'🔥 献祭Ⅰ', cost:2, desc:'弃随机1卡换3能量', needSelect:false },
+  { id:'sacrifice2',   name:'🔥 献祭Ⅱ', cost:2, desc:'弃随机1卡，对方减少3能量', needSelect:false },
+  { id:'storm',        name:'🌪️ 风暴',   cost:6, desc:'对方开始双方依次随机弃牌，至手牌最少方为4张（对方起、对方终）', needSelect:false },
+];
+
 function logLine(html){
   const t = new Date().toLocaleTimeString();
   const d = document.createElement('div');
@@ -88,7 +115,7 @@ function makeDeck(){
   }
   const bombCount = cardCounts[T.bomb] || 0;
   for(let i=0;i<bombCount;i++){
-    deck.push({type:T.bomb, typeName:'爆炸卡', value:null, id:'bomb-'+i+'-'+Math.random().toString(36).slice(2,8)});
+    deck.push({type:T.bomb, typeName:'💣 爆炸卡', value:null, id:'bomb-'+i+'-'+Math.random().toString(36).slice(2,8)});
   }
   shuffle(deck);
 }
@@ -142,22 +169,21 @@ function calculateScore(player){
   return score;
 }
 
+function bounceScore(el, changed){
+  if(!changed) return;
+  el.style.animation='none';
+  el.offsetHeight;
+  el.style.animation='scoreBounce .5s cubic-bezier(.4,0,.2,1)';
+}
+
 function updateScores(){
   const prevA=scores.A, prevB=scores.B;
-  scores.A=calculateScore('A');
-  scores.B=calculateScore('B');
+  scores.A=calculateScore('A')+reincarnationBonusA;
+  scores.B=calculateScore('B')+reincarnationBonusB;
   scoreAEl.innerText=scores.A;
   scoreBEl.innerText=scores.B;
-  if(scores.A!==prevA){
-    scoreAEl.style.animation='none';
-    scoreAEl.offsetHeight;
-    scoreAEl.style.animation='scoreBounce .5s cubic-bezier(.4,0,.2,1)';
-  }
-  if(scores.B!==prevB){
-    scoreBEl.style.animation='none';
-    scoreBEl.offsetHeight;
-    scoreBEl.style.animation='scoreBounce .5s cubic-bezier(.4,0,.2,1)';
-  }
+  bounceScore(scoreAEl, scores.A!==prevA);
+  bounceScore(scoreBEl, scores.B!==prevB);
 }
 function updateSkillBar(player){
   const val = player==='A' ? skillValueA : skillValueB;
@@ -197,6 +223,17 @@ function initGame(){
   activeShieldParity=null;
   current=null;
   skillValueA = 2; skillValueB = 2;
+  mediocrityA=false; mediocrityB=false;
+  suppressCountA=0; suppressCountB=0;
+  blessing1A=false; blessing1B=false;
+  blessing2A=false; blessing2B=false;
+  reincarnationA=false; reincarnationB=false;
+  reincarnationBonusA=0; reincarnationBonusB=0;
+  turnCount=0;
+  skillUsedA=false; skillUsedB=false;
+  pendingSkill=null;
+  draftPhase=false; draftPlayer=null; draftAvailable=[]; draftPickCount=0;
+  playerSkillsA=[]; playerSkillsB=[];
   updateSkillBar('A'); updateSkillBar('B');
   if(!starIntervalId) spawnBackgroundStars();
   setControlsForGuess();
@@ -204,7 +241,13 @@ function initGame(){
   renderAll();
   updateTurnPanelHighlight();
   document.body.classList.remove('game-lock');
-  log('游戏初始化：各类型卡牌8张(1-8)，爆炸卡4张，强运卡4张(1-4)；已洗牌（连击卡不相邻），请猜先决定先手。');
+  if(skillMode===0){
+    log('游戏初始化：全部12个技能可用，请猜先决定先手。');
+  } else if(skillMode===1){
+    log('游戏初始化：技能模式1（随机分配4个技能），请猜先决定先手。');
+  } else {
+    log('游戏初始化：技能模式2（轮流选择4个技能），请猜先决定先手。');
+  }
 }
 
 function setControlsForGuess(){
@@ -217,9 +260,10 @@ function setControlsForGuess(){
 }
 
 function setPrimaryDefault(){
-  const drawDisabledA = (current!=='A'||inLuckyPhase||effectProcessing) ? 'disabled' : '';
+  const tableFull = tableCards.length >= 8;
+  const drawDisabledA = (current!=='A'||inLuckyPhase||effectProcessing||tableFull) ? 'disabled' : '';
   const collectDisabledA = (current!=='A'||effectProcessing) ? 'disabled' : '';
-  const drawDisabledB = (current!=='B'||inLuckyPhase||effectProcessing) ? 'disabled' : '';
+  const drawDisabledB = (current!=='B'||inLuckyPhase||effectProcessing||tableFull) ? 'disabled' : '';
   const collectDisabledB = (current!=='B'||effectProcessing) ? 'disabled' : '';
   ctrlLeft.innerHTML='<button class="btn btn-primary" data-action="draw" data-player="A" '+drawDisabledA+'>A抽卡</button>'+
     '<button class="btn btn-primary" data-action="collect" data-player="A" '+collectDisabledA+'>A收卡</button>';
@@ -239,17 +283,12 @@ function renderAll(){
 }
 
 function updateHandStat(){
-  const countA=hands.A.length;
-  const recA=handRecord.A;
-  if(countA>recA.max) recA.max=countA;
-  if(countA<recA.min) recA.min=countA;
-  statA.innerText='手牌数量：'+countA+'｜历史最低：'+recA.min+'｜历史最高：'+recA.max;
-
-  const countB=hands.B.length;
-  const recB=handRecord.B;
-  if(countB>recB.max) recB.max=countB;
-  if(countB<recB.min) recB.min=countB;
-  statB.innerText='手牌数量：'+countB+'｜历史最低：'+recB.min+'｜历史最高：'+recB.max;
+  for(const p of ['A','B']){
+    const cnt=hands[p].length, rec=handRecord[p];
+    if(cnt>rec.max) rec.max=cnt;
+    if(cnt<rec.min) rec.min=cnt;
+    (p==='A'?statA:statB).innerText='手牌数量：'+cnt+'｜历史最低：'+rec.min+'｜历史最高：'+rec.max;
+  }
 }
 
 function aggregateHandCardsFixed(cardList){
@@ -420,6 +459,91 @@ function spawnCardSparkle(dom){
   }
 }
 
+async function animateCardsFlyToHand(player){
+  const cards=tableEl.querySelectorAll('.table-card');
+  if(cards.length===0) return;
+  const handPanel=player==='A'?handA:handB;
+  const toRect=handPanel.getBoundingClientRect();
+  const clones=[];
+  cards.forEach(cardEl=>{
+    const fromRect=cardEl.getBoundingClientRect();
+    const clone=cardEl.cloneNode(true);
+    clone.style.cssText='position:fixed;left:'+fromRect.left+'px;top:'+fromRect.top+'px;'+
+      'width:'+fromRect.width+'px;height:'+fromRect.height+'px;'+
+      'z-index:9999;transition:all .5s cubic-bezier(.4,0,.2,1);pointer-events:none;';
+    document.body.appendChild(clone);
+    clones.push(clone);
+  });
+  await sleep(50);
+  clones.forEach(c=>{
+    c.style.left=(toRect.left+toRect.width/2-c.offsetWidth/2)+'px';
+    c.style.top=(toRect.top+toRect.height/2-c.offsetHeight/2)+'px';
+    c.style.transform='scale(.25)';
+    c.style.opacity='.4';
+  });
+  await sleep(600);
+  clones.forEach(c=>c.remove());
+}
+
+async function collectTableToHand(player, animate=true){
+  const count=tableCards.length;
+  if(animate) await animateCardsFlyToHand(player);
+  for(let c of tableCards) placeCardIntoHand(player,c);
+  tableCards=[]; peekPreviewData=null;
+  return count;
+}
+
+async function animateCardToTable(fromPlayer){
+  const lastCard=tableEl.querySelector('.table-card:last-child');
+  if(!lastCard) return;
+  const toRect=lastCard.getBoundingClientRect();
+  lastCard.style.opacity='0';
+  const handPanel=fromPlayer==='A'?handA:handB;
+  const fromRect=handPanel.getBoundingClientRect();
+  const clone=document.createElement('div');
+  clone.className='table-card';
+  clone.style.cssText='position:fixed;left:'+(fromRect.left+fromRect.width/2-30)+'px;top:'+
+    (fromRect.top+fromRect.height/2-20)+'px;width:60px;height:40px;'+
+    'z-index:9999;transition:all .5s cubic-bezier(.4,0,.2,1);pointer-events:none;';
+  document.body.appendChild(clone);
+  await sleep(50);
+  clone.style.left=toRect.left+'px';
+  clone.style.top=toRect.top+'px';
+  clone.style.width=toRect.width+'px';
+  clone.style.height=toRect.height+'px';
+  await sleep(600);
+  clone.remove();
+  lastCard.style.opacity='1';
+}
+
+async function animateSwapCards(idx1,idx2,rect1,rect2){
+  const newCard1=document.getElementById('table-card-'+idx1);
+  const newCard2=document.getElementById('table-card-'+idx2);
+  if(newCard1) newCard1.style.opacity='0';
+  if(newCard2) newCard2.style.opacity='0';
+  const clone1=document.createElement('div');
+  clone1.className='table-card';
+  clone1.style.cssText='position:fixed;left:'+rect1.left+'px;top:'+rect1.top+'px;'+
+    'width:'+rect1.width+'px;height:'+rect1.height+'px;'+
+    'z-index:9999;transition:all .5s cubic-bezier(.4,0,.2,1);pointer-events:none;';
+  const clone2=document.createElement('div');
+  clone2.className='table-card';
+  clone2.style.cssText='position:fixed;left:'+rect2.left+'px;top:'+rect2.top+'px;'+
+    'width:'+rect2.width+'px;height:'+rect2.height+'px;'+
+    'z-index:9999;transition:all .5s cubic-bezier(.4,0,.2,1);pointer-events:none;';
+  document.body.appendChild(clone1);
+  document.body.appendChild(clone2);
+  await sleep(50);
+  clone1.style.left=rect2.left+'px'; clone1.style.top=rect2.top+'px';
+  clone1.style.width=rect2.width+'px'; clone1.style.height=rect2.height+'px';
+  clone2.style.left=rect1.left+'px'; clone2.style.top=rect1.top+'px';
+  clone2.style.width=rect1.width+'px'; clone2.style.height=rect1.height+'px';
+  await sleep(600);
+  clone1.remove(); clone2.remove();
+  if(newCard1) newCard1.style.opacity='1';
+  if(newCard2) newCard2.style.opacity='1';
+}
+
 async function bombExplodeAnimate(){
   const lastIdx=tableCards.length-1;
   const dom=document.getElementById('table-card-'+lastIdx);
@@ -453,21 +577,181 @@ function handleFirstPlayerGuess(who,which){
     logImportant(who+' 猜错，'+current+' 获得先手');
   }
   guessPhase=false;
-  setPrimaryDefault();
-  renderAll();
+  if(skillMode===1){
+    assignRandomSkills();
+  } else if(skillMode===2){
+    startDraftPhase();
+    return;
+  }
+  startTurnUI();
 }
 
-function endTurnNormally(){
+function assignRandomSkills(){
+  const allIds=SKILL_LIST.map(s=>s.id);
+  shuffle(allIds);
+  playerSkillsA=allIds.slice(0,4);
+  playerSkillsB=allIds.slice(4,8);
+  logImportant('技能模式1：随机分配完成！');
+  log('玩家A技能：'+getSkillNames('A'));
+  log('玩家B技能：'+getSkillNames('B'));
+}
+
+function startDraftPhase(){
+  draftPhase=true;
+  draftAvailable=SKILL_LIST.map(s=>s.id);
+  draftPickCount=0;
+  const firstPlayer=current;
+  const secondPlayer=getOpponent(current);
+  draftPlayer=secondPlayer;
+  logImportant('技能模式2：轮流选择技能！后手('+secondPlayer+')先选');
+  showDraftUI();
+  openModal('modalDraft');
+}
+
+function showDraftUI(){
+  const title=document.getElementById('draftTitle');
+  if(title) title.textContent='⚔️ 技能选择 — 第'+(draftPickCount+1)+'/8 轮';
+
+  const panelA=document.getElementById('draftPanelA');
+  const panelB=document.getElementById('draftPanelB');
+  if(panelA) panelA.classList.toggle('active', draftPlayer==='A');
+  if(panelB) panelB.classList.toggle('active', draftPlayer==='B');
+
+  const slotsA=document.getElementById('draftSlotsA');
+  const slotsB=document.getElementById('draftSlotsB');
+  if(slotsA) slotsA.innerHTML=renderDraftSlots(playerSkillsA, 4);
+  if(slotsB) slotsB.innerHTML=renderDraftSlots(playerSkillsB, 4);
+
+  const pool=document.getElementById('draftPool');
+  if(pool){
+    const showCount=Math.min(4, draftAvailable.length);
+    const poolIds=draftAvailable.slice().sort(()=>Math.random()-0.5).slice(0, showCount);
+    pool.innerHTML=poolIds.map(id=>{
+      const sk=findSkill(id);
+      return '<button class="draft-pool-btn" data-skill="'+id+'">'+
+        '<span class="dp-name">'+sk.name+'</span>'+
+        '<span class="dp-cost">'+sk.cost+'⚡</span>'+
+        '<span class="dp-desc">'+sk.desc+'</span></button>';
+    }).join('');
+  }
+
+  const info=document.getElementById('draftInfo');
+  if(info) info.textContent='👉 '+draftPlayer+' 请选择第'+(draftPickCount+1)+'个技能（剩余'+(8-draftPickCount)+'个）';
+}
+
+function renderDraftSlots(skillIds, total){
+  let html='';
+  for(let i=0;i<total;i++){
+    if(i<skillIds.length){
+      const sk=findSkill(skillIds[i]);
+      html+='<div class="draft-slot filled"><span>'+sk.name+'</span><span class="ds-cost">'+sk.cost+'⚡</span></div>';
+    }else{
+      html+='<div class="draft-slot">卡槽 '+(i+1)+'</div>';
+    }
+  }
+  return html;
+}
+
+function handleDraftPick(skillId){
+  if(!draftPhase) return;
+  if(!draftAvailable.includes(skillId)) return;
+  const sk=findSkill(skillId);
+  if(draftPlayer==='A'){
+    playerSkillsA.push(skillId);
+  } else {
+    playerSkillsB.push(skillId);
+  }
+  draftAvailable=draftAvailable.filter(id=>id!==skillId);
+  draftPickCount++;
+  log(draftPlayer+' 选择了【'+sk.name+'】');
+  if(draftPickCount>=8){
+    draftPhase=false;
+    closeModal('modalDraft');
+    secondaryRow.innerHTML='';
+    logImportant('技能选择完成！');
+    log('玩家A技能：'+getSkillNames('A'));
+    log('玩家B技能：'+getSkillNames('B'));
+    startTurnUI();
+    return;
+  }
+  draftPlayer=getOpponent(draftPlayer);
+  showDraftUI();
+}
+
+async function endGame(){
   if(gameOver) return;
-  pendingMode=null;
-  peekPreviewData=null;
-  const opponent=getOpponent(current);
-  current=opponent;
+  gameOver=true;
+  updateScores();
+  const scoreA=scores.A, scoreB=scores.B;
+  let resultText='';
+  if(scoreA>scoreB) resultText='🎉 玩家A 🦊 获胜！';
+  else if(scoreB>scoreA) resultText='🎉 玩家B 🐻 获胜！';
+  else resultText='🤝 平局！';
+  logHighlight('════════════════════');
+  logHighlight('游戏结束！');
+  logHighlight('玩家A：'+scoreA+' 分 ｜ 玩家B：'+scoreB+' 分');
+  logHighlight(resultText);
+  logHighlight('════════════════════');
   setPrimaryDefault();
   renderAll();
-  logHighlight('轮到 '+current+' 的回合');
-  incrementSkill(current);
-  updateTurnPanelHighlight();
+  await playSfx('collect');
+  showVictoryAnimation(resultText, scoreA, scoreB);
+}
+
+function showVictoryAnimation(resultText, scoreA, scoreB){
+  const overlay=document.createElement('div');
+  overlay.className='victory-overlay';
+  overlay.innerHTML='<div class="victory-box">'+
+    '<div class="victory-emoji">🏆</div>'+
+    '<div class="victory-text">'+resultText+'</div>'+
+    '<div class="victory-scores">🦊 玩家A：'+scoreA+' 分 ｜ 🐻 玩家B：'+scoreB+' 分</div>'+
+    '</div>';
+  document.body.appendChild(overlay);
+  requestAnimationFrame(()=>overlay.classList.add('show'));
+  overlay.addEventListener('click', ()=>overlay.remove());
+}
+async function endTurnNormally(){
+  if(gameOver) return;
+  const prevPlayer=current;
+  pendingMode=null;
+  peekPreviewData=null;
+  if(prevPlayer==='A'){
+    if(mediocrityA){ mediocrityA=false; addSkillEnergy('A',4); log('玩家A 【平庸】回合结束，回复4点能量'); }
+    blessing1A=false; blessing2A=false;
+  } else {
+    if(mediocrityB){ mediocrityB=false; addSkillEnergy('B',4); log('玩家B 【平庸】回合结束，回复4点能量'); }
+    blessing1B=false; blessing2B=false;
+  }
+  const opponent=getOpponent(current);
+  current=opponent;
+  if(deck.length===0 && hands[current].length===0 && tableCards.length===0){
+    endGame();
+    return;
+  }
+  setPrimaryDefault();
+  renderAll();
+  const isSuppressed=current==='A'?suppressCountA:suppressCountB;
+  if(isSuppressed>0){
+    if(current==='A') suppressCountA=0; else suppressCountB=0;
+    logHighlight(current+' 被【压制】！强制抽3张牌');
+    const drawn=[];
+    for(let i=0;i<3;i++){
+      if(deck.length===0) break;
+      drawn.push(deck.pop());
+    }
+    const bombs=drawn.filter(c=>c.type===T.bomb);
+    const keep=drawn.filter(c=>c.type!==T.bomb);
+    for(const c of keep) tableCards.push(c);
+    if(bombs.length>0){ discarded+=bombs.length; log('爆炸卡 '+bombs.length+' 张被丢弃'); }
+    if(tableCards.length>0){
+      const cnt=await collectTableToHand(current, false);
+      log(current+' 强制收牌：'+cnt+' 张');
+    }
+    renderAll();
+    await endTurnNormally();
+    return;
+  }
+  startTurnUI();
 }
 
 async function startLuckySequence(player){
@@ -487,7 +771,7 @@ async function startLuckySequence(player){
     tableCards.push(card);
     renderAll();
     if(card.value!==null) yun+=card.value;
-    logImportant(player+' 强运抽牌：'+card.typeName+(card.value!==null?' '+card.value:'')+'，运='+yun);
+    logImportant(player+' 强运抽牌：'+cardLabel(card)+'，运='+yun);
 
     if(card.type===T.bomb){
       logImportant('运='+yun+'<10，强运中爆炸：强运及以后弃掉，前面收牌！');
@@ -504,7 +788,7 @@ async function startLuckySequence(player){
       await sleep(300);
       renderAll();
       inLuckyPhase=false;effectProcessing=false;setPrimaryDefault();
-      endTurnNormally();return;
+      await endTurnNormally();return;
     }
 
     if(checkDuplicateWithNew()){
@@ -512,44 +796,38 @@ async function startLuckySequence(player){
       await playSfx('collision');
       incrementSkill(player);
       const count=tableCards.length;
-      for(let c of tableCards) placeCardIntoHand(player,c);
-      tableCards=[];
-      peekPreviewData=null;
+      await collectTableToHand(player);
       await sleep(1200);
       log(player+' 回收 '+count+' 张牌');
       renderAll();
       inLuckyPhase=false;effectProcessing=false;setPrimaryDefault();
-      endTurnNormally();return;
+      await endTurnNormally();return;
     }
 
     if(tableCards.length>=8){
       logImportant('运='+yun+'<10，桌面已满8张，强制收牌！');
       const count=tableCards.length;
-      for(let c of tableCards) placeCardIntoHand(player,c);
-      tableCards=[];
-      peekPreviewData=null;
+      await collectTableToHand(player);
       renderAll();
       log(player+' 强制收牌：'+count+' 张');
       await sleep(1200);
       inLuckyPhase=false;effectProcessing=false;setPrimaryDefault();
-      endTurnNormally();return;
+      await endTurnNormally();return;
     }
 
     if(deck.length===0){
       log('牌堆耗尽，强运序列结束。');
       inLuckyPhase=false;effectProcessing=false;setPrimaryDefault();
-      endTurnNormally();return;
+      await endTurnNormally();return;
     }
 
     if(yun>=10){
       logImportant('运='+yun+' ≥10，强运触发：回收全部台面卡牌');
-      for(let c of tableCards) placeCardIntoHand(player,c);
-      tableCards=[];
+      await collectTableToHand(player);
       renderAll();
-      peekPreviewData=null;
       await sleep(1200);
       inLuckyPhase=false;effectProcessing=false;setPrimaryDefault();
-      endTurnNormally();return;
+      await endTurnNormally();return;
     }
   }
 }
@@ -611,6 +889,13 @@ async function checkRightmostCardEffect(skipSwap){
   const card=tableCards[tableCards.length-1];
   if(!card) return 'normal';
 
+  const isMediocrity=current==='A'?mediocrityA:mediocrityB;
+  if(isMediocrity){
+    if(current==='A') mediocrityA=false; else mediocrityB=false;
+    log(current+' 【平庸】生效，卡牌 '+card.typeName+' 效果被无效化');
+    return 'normal';
+  }
+
   if(card.type===T.combo){ logHighlight('连击卡：强制抽取下一张！'); await sleep(600); return 'continue'; }
   if(card.type===T.lucky){ renderAll(); effectProcessing=false; await startLuckySequence(current); return 'end'; }
   if(card.type===T.peek){
@@ -667,7 +952,36 @@ function handleShieldProtection(player){
 
 async function handleTableStateCheck(player){
   const card=tableCards[tableCards.length-1];
+  const isReincarnation=player==='A'?reincarnationA:reincarnationB;
+  const isBlessing1=player==='A'?blessing1A:blessing1B;
+  const isBlessing2=player==='A'?blessing2A:blessing2B;
+
   if(card.type===T.bomb){
+    if(isBlessing1){
+      logImportant('【护佑Ⅰ】生效，无视爆炸，强制收卡！');
+      tableCards.pop(); discarded++;
+      if(tableCards.length>0){
+        const cnt=await collectTableToHand(player);
+        log(player+' 强制收牌：'+cnt+' 张');
+      }
+      renderAll();
+      effectProcessing=false;
+      await endTurnNormally();
+      return 'end';
+    }
+    if(isBlessing2){
+      logImportant('【护佑Ⅱ】生效，爆炸时随机一组失去最大卡！');
+      const lost=pickLargestFromRandomGroup(hands[player]);
+      if(lost){ const li=hands[player].indexOf(lost); hands[player].splice(li,1); discarded++; logImportant(player+' 随机失去 '+lost.typeName+(lost.value!==null?' '+lost.value:'')); }
+    }
+    if(isReincarnation){
+      logImportant('【轮回】中爆炸！');
+      await playSfx('bomb');
+      incrementSkill(player);
+      await bombExplodeAnimate();
+      await endReincarnation(player,'爆炸');
+      return 'end';
+    }
     logImportant('爆炸！台面全部弃掉！');
     await playSfx('bomb');
     incrementSkill(player);
@@ -676,10 +990,39 @@ async function handleTableStateCheck(player){
     renderAll();
     await sleep(300);
     effectProcessing=false;
-    endTurnNormally();
+    await endTurnNormally();
     return 'end';
   }
   if(checkDuplicateWithNew()){
+    if(isBlessing2){
+      logImportant('【护佑Ⅱ】生效，无视撞组，强制收卡！');
+      if(tableCards.length>0){
+        const cnt=await collectTableToHand(player);
+        log(player+' 强制收牌：'+cnt+' 张');
+      }
+      renderAll();
+      effectProcessing=false;
+      await endTurnNormally();
+      return 'end';
+    }
+    if(isBlessing1){
+      logImportant('【护佑Ⅰ】生效，撞组时随机一组失去最大卡！');
+      const lost=pickLargestFromRandomGroup(hands[player]);
+      if(lost){ const li=hands[player].indexOf(lost); hands[player].splice(li,1); discarded++; logImportant(player+' 随机失去 '+lost.typeName+(lost.value!==null?' '+lost.value:'')); }
+      discardTableCards();
+      renderAll();
+      await sleep(300);
+      effectProcessing=false;
+      await endTurnNormally();
+      return 'end';
+    }
+    if(isReincarnation){
+      logImportant('【轮回】中撞组！');
+      await playSfx('collision');
+      incrementSkill(player);
+      await endReincarnation(player,'撞组');
+      return 'end';
+    }
     logImportant('撞组！');
     await playSfx('collision');
     incrementSkill(player);
@@ -690,20 +1033,27 @@ async function handleTableStateCheck(player){
     await sleep(1200);
     renderAll();
     effectProcessing=false;
-    endTurnNormally();
+    await endTurnNormally();
     return 'end';
   }
   if(tableCards.length>=8){
+    if(isReincarnation){
+      logImportant('【轮回】中桌面已满8张，强制收牌！');
+      const count=await collectTableToHand(player, false);
+      renderAll();
+      log(player+' 强制收牌：'+count+' 张');
+      await sleep(1200);
+      await endReincarnation(player,'收卡');
+      return 'end';
+    }
     logImportant('桌面已满8张，强制收牌！');
     const count=tableCards.length;
-    for(let c of tableCards) placeCardIntoHand(player,c);
-    tableCards=[];
-    peekPreviewData=null;
-    renderAll();
-    log(player+' 强制收牌：'+count+' 张');
+  await collectTableToHand(player);
+  log(player+' 收牌：'+count+' 张');
+  await playSfx('collect');
     await sleep(1200);
     effectProcessing=false;
-    endTurnNormally();
+    await endTurnNormally();
     return 'end';
   }
   return 'continue';
@@ -727,11 +1077,19 @@ async function drawCardFromDeck(){
   const card=deck.pop();
   tableCards.push(card);
   peekPreviewData=null;
-  log(current+' 抽牌：'+card.typeName+(card.value!==null?' '+card.value:''));
+  const isReincarnation=current==='A'?reincarnationA:reincarnationB;
+  if(isReincarnation&&card.value!==null){
+    if(current==='A') reincarnationBonusA+=card.value; else reincarnationBonusB+=card.value;
+    updateScores();
+    log(current+' 【轮回】抽牌：'+card.typeName+' '+card.value+'（积分+'+card.value+'，当前'+scores[current]+'分）');
+  } else {
+    log(current+' 抽牌：'+cardLabel(card));
+  }
   await playSfx('draw');
   renderAll();
   const stateResult=await handleTableStateCheck(current);
   if(stateResult==='end') return 'end';
+  if(isReincarnation) return 'normal';
   return await checkRightmostCardEffect();
 }
 
@@ -753,15 +1111,21 @@ async function handlePeekDraw(){
 }
 
 async function collect(player){
+  if(effectProcessing){ log('功能卡正在发作，暂时不能收卡'); return; }
+  const isReincarnation=player==='A'?reincarnationA:reincarnationB;
+  if(isReincarnation){
+    if(tableCards.length===0){ log('台面为空，无牌可收，【轮回】结束'); await endReincarnation(player,'收卡'); return; }
+    logImportant(player+' 【轮回】收卡！桌面卡将倒序放回牌堆');
+    await endReincarnation(player,'收卡');
+    return;
+  }
   if(tableCards.length===0){ log('台面为空，无牌可收');return; }
   const count=tableCards.length;
-  for(let c of tableCards) placeCardIntoHand(player,c);
-  tableCards=[];
-  peekPreviewData=null;
+  await collectTableToHand(player);
   log(player+' 收牌：'+count+' 张');
   await playSfx('collect');
   renderAll();
-  endTurnNormally();
+  await endTurnNormally();
 }
 
 function applyStealHighlights(){
@@ -819,44 +1183,468 @@ function pickSmallestFromGroup(hand, typeKey){
   cards.sort((a,b)=>(a.value===null?1e9:a.value)-(b.value===null?1e9:b.value));
   return cards[0];
 }
+function pickLargestFromHand(hand){
+  const cards=hand.filter(c=>c.value!==null);
+  if(cards.length===0) return null;
+  cards.sort((a,b)=>(b.value||0)-(a.value||0));
+  return cards[0];
+}
+function pickLargestFromRandomGroup(hand){
+  const groups={};
+  for(const c of hand){ if(c.value===null) continue; (groups[c.type]??=[]).push(c); }
+  const keys=Object.keys(groups);
+  if(keys.length===0) return null;
+  const randKey=keys[Math.floor(Math.random()*keys.length)];
+  groups[randKey].sort((a,b)=>(b.value||0)-(a.value||0));
+  return groups[randKey][0];
+}
+
+function getSkillEnergy(player){
+  return player==='A'?skillValueA:skillValueB;
+}
+
+function addSkillEnergy(player, amount){
+  if(player==='A'){
+    skillValueA=Math.max(0,Math.min(MAX_SKILL,skillValueA+amount));
+    updateSkillBar('A');
+  } else {
+    skillValueB=Math.max(0,Math.min(MAX_SKILL,skillValueB+amount));
+    updateSkillBar('B');
+  }
+}
+
+function spendSkillEnergy(player, amount){
+  addSkillEnergy(player, -amount);
+}
+
+function getAvailableSkills(player){
+  const playerSkills=player==='A'?playerSkillsA:playerSkillsB;
+  if(skillMode===0) return SKILL_LIST;
+  return SKILL_LIST.filter(s=>playerSkills.includes(s.id));
+}
+
+function findSkill(id){ return SKILL_LIST.find(s=>s.id===id); }
+function getSkillNames(player){ const ids=player==='A'?playerSkillsA:playerSkillsB; return ids.map(id=>findSkill(id).name).join('、'); }
+function cardLabel(c){ return c.typeName+(c.value!==null?' '+c.value:''); }
+function resetSkillUI(){ clearHighlights(); pendingSkill=null; secondaryRow.innerHTML=''; }
+function markSkillUsed(player){
+  if(player==='A') skillUsedA=true; else skillUsedB=true;
+  const btn=document.getElementById('btnSkill'+player);
+  if(btn){ btn.textContent='🔒 已用'; btn.disabled=true; }
+}
+function startTurnUI(){
+  if(current==='A') skillUsedA=false; else skillUsedB=false;
+  const btnA=document.getElementById('btnSkillA');
+  const btnB=document.getElementById('btnSkillB');
+  if(btnA){ btnA.textContent='⚡ 技能'; btnA.disabled=(current!=='A'); }
+  if(btnB){ btnB.textContent='⚡ 技能'; btnB.disabled=(current!=='B'); }
+  setPrimaryDefault(); renderAll(); logHighlight('轮到 '+current+' 的回合'); incrementSkill(current);
+  turnCount++;
+  log('── 第 '+turnCount+' 回合 ──');
+}
+
+function checkSkillCondition(player, skillId){
+  const opp=getOpponent(player);
+  switch(skillId){
+    case 'stealBook': return hands[opp].length>0;
+    case 'insight': return deck.length>0;
+    case 'harvest': return deck.length>0;
+    case 'suppress': return deck.length>0;
+    case 'sacrifice1': return hands[player].length>0;
+    case 'sacrifice2': return hands[player].length>0;
+    case 'storm': return Math.min(hands[player].length,hands[opp].length)>4;
+    case 'generosity': return hands[player].length>0 && hands[opp].length>0;
+    default: return true;
+  }
+}
+
+function showSkillPanel(player){
+  if(current!==player){ log('不是 '+player+' 的回合，无法使用技能'); return; }
+  if(effectProcessing){ log('功能卡正在发作，暂时不能使用技能'); return; }
+  const skillUsed = player==='A' ? skillUsedA : skillUsedB;
+  if(skillUsed){ log(player+' 本回合已使用过技能，无法再次使用'); return; }
+  if(gameOver||guessPhase||draftPhase) return;
+  const energy=getSkillEnergy(player);
+  const skills=getAvailableSkills(player);
+  const title=document.getElementById('skillModalTitle');
+  if(title) title.innerHTML='<span style="font-size:28px;">⚡</span> 技能选择 — <span style="color:#e91e63;">'+player+'</span> <span style="font-size:14px;color:#8d6e63;">（能量：'+energy+'/8）</span>';
+  const grid=document.getElementById('skillModalGrid');
+  if(!grid) return;
+  grid.innerHTML='';
+  for(const sk of skills){
+    const afford=energy>=sk.cost;
+    const conditionMet=checkSkillCondition(player, sk.id);
+    const usable=afford && conditionMet;
+    let cls='skill-modal-card';
+    if(!afford) cls+=' disabled';
+    else if(!conditionMet) cls+=' locked';
+    const card=document.createElement('div');
+    card.className=cls;
+    card.dataset.skill=sk.id;
+    card.dataset.player=player;
+    card.innerHTML='<div class="sm-header"><span class="sm-name">'+sk.name+'</span><span class="sm-cost">'+sk.cost+'⚡</span></div><div class="sm-desc">'+sk.desc+'</div>';
+    if(usable){
+      card.addEventListener('click',()=>{
+        closeModal('modalSkill');
+        executeSkill(player, sk.id);
+      });
+    }
+    grid.appendChild(card);
+  }
+  openModal('modalSkill');
+}
+
+function executeSkill(player, skillId){
+  const sk=findSkill(skillId);
+  if(!sk) return;
+  const energy=getSkillEnergy(player);
+  if(energy<sk.cost){ log(player+' 能量不足！需要 '+sk.cost+'，当前 '+energy); return; }
+  if(sk.needSelect){
+    pendingSkill={skillId,player};
+    secondaryRow.innerHTML='<span style="font-weight:bold;">请点击手牌槽位选择卡组</span> <button class="btn btn-secondary" data-action="cancelSkill">取消</button>';
+    if(skillId==='generosity'){
+      const ele=player==='A'?handA:handB;
+      const slots=Array.from(ele.querySelectorAll('.hand-slot'));
+      const agg=aggregateHandCardsFixed(hands[player]);
+      slots.forEach((dom,idx)=>{ if(agg[idx]){ dom.classList.add('highlight-slot'); dom.style.cursor='pointer'; } });
+    }
+    return;
+  }
+  pendingSkill=null; secondaryRow.innerHTML='';
+  switch(skillId){
+    case 'stealBook': doStealBook(player); break;
+    case 'mediocrity': doMediocrity(player); break;
+    case 'insight': doInsight(player); break;
+    case 'harvest': doHarvest(player); break;
+    case 'blessing1': doBlessing1(player); break;
+    case 'blessing2': doBlessing2(player); break;
+    case 'suppress': doSuppress(player); break;
+    case 'reincarnation': doReincarnation(player); break;
+    case 'sacrifice1': doSacrificeCore(player,true,false); break;
+    case 'sacrifice2': doSacrificeCore(player,false,true); break;
+    case 'storm': doStorm(player); break;
+  }
+}
+
+function doStealBook(player){
+  const opp=getOpponent(player);
+  if(hands[opp].length===0){ log(opp+' 手牌为空，盗书无法使用'); return; }
+  const card=pickLargestFromHand(hands[opp]);
+  if(!card){ log(opp+' 手牌无有效卡牌'); return; }
+  markSkillUsed(player);
+  spendSkillEnergy(player,5);
+  const idx=hands[opp].indexOf(card);
+  hands[opp].splice(idx,1); hands[player].push(card);
+  logImportant(player+' 使用【盗书】！夺取了 '+opp+' 的 '+cardLabel(card)+'（最大面值）');
+  renderAll();
+}
+
+function doMediocrity(player){
+  markSkillUsed(player);
+  spendSkillEnergy(player,3);
+  if(player==='A') mediocrityA=true; else mediocrityB=true;
+  logImportant(player+' 使用【平庸】！下一张卡牌效果将被无效化，回合结束后回复4能量');
+}
+
+function doInsight(player){
+  if(deck.length===0){ log('牌堆已空，洞察无法使用'); return; }
+  markSkillUsed(player);
+  spendSkillEnergy(player,2);
+  const top1=deck[deck.length-1];
+  const top2=deck.length>=2?deck[deck.length-2]:null;
+  let msg=player+' 使用【洞察】！牌堆顶部：'+top1.typeName+(top1.value!==null?' '+top1.value:'');
+  if(top2) msg+=' | 下一张：'+top2.typeName+(top2.value!==null?' '+top2.value:'');
+  else msg+=' | 牌堆仅剩一张';
+  logHighlight(msg);
+  peekPreviewData = tableCards.length >= 8 ? null : top1;
+  renderAll();
+}
+
+async function doHarvest(player){
+  if(deck.length===0){ log('牌堆已空，丰收无法使用'); return; }
+  markSkillUsed(player);
+  spendSkillEnergy(player,6);
+  logImportant(player+' 使用【丰收】！连续抽两张卡，无视bomb/撞组');
+  effectProcessing=true;
+  setPrimaryDefault();
+  const drawn=[];
+  for(let i=0;i<2;i++){
+    if(deck.length===0){ log('牌堆已空，丰收中断'); break; }
+    const card=deck.pop();
+    drawn.push(card);
+    log(player+' 丰收抽牌：'+cardLabel(card));
+    await playSfx('draw');
+  }
+  const bombs=drawn.filter(c=>c.type===T.bomb);
+  const keep=drawn.filter(c=>c.type!==T.bomb);
+  for(const c of keep) tableCards.push(c);
+  if(bombs.length>0){ discarded+=bombs.length; log('爆炸卡 '+bombs.length+' 张被丢弃（不可收）'); }
+  peekPreviewData=null;
+  renderAll();
+  const count=await collectTableToHand(player, false);
+  log(player+' 强制收牌：'+count+' 张');
+  await playSfx('collect');
+  renderAll();
+  effectProcessing=false;
+  await endTurnNormally();
+}
+
+function doBlessing1(player){
+  markSkillUsed(player);
+  spendSkillEnergy(player,3);
+  if(player==='A') blessing1A=true; else blessing1B=true;
+  logImportant(player+' 使用【护佑Ⅰ】！本回合无视爆炸，但撞组时随机一组失去最大卡');
+}
+
+function doBlessing2(player){
+  markSkillUsed(player);
+  spendSkillEnergy(player,3);
+  if(player==='A') blessing2A=true; else blessing2B=true;
+  logImportant(player+' 使用【护佑Ⅱ】！本回合无视撞组，但爆炸时随机一组失去最大卡');
+}
+
+function doSuppress(player){
+  if(deck.length===0){ log('牌堆已空，压制无法使用'); return; }
+  markSkillUsed(player);
+  spendSkillEnergy(player,3);
+  const opp=getOpponent(player);
+  if(opp==='A') suppressCountA=3; else suppressCountB=3;
+  logImportant(player+' 使用【压制】！'+opp+' 下回合强制抽3张牌（爆炸卡丢弃），然后结束回合');
+}
+
+function doReincarnation(player){
+  markSkillUsed(player);
+  spendSkillEnergy(player,5);
+  if(player==='A') reincarnationA=true; else reincarnationB=true;
+  logImportant(player+' 使用【轮回】！每抽一张卡积分增加，直到撞组/爆炸/收卡结束');
+  log('桌面卡将在结束时倒序放回牌堆；收卡结束时可选一张加入手牌并再记一次加分');
+}
+
+function doSacrificeCore(player, giveEnergy, oppEnergy){
+  if(hands[player].length===0){ log(player+' 手牌为空，献祭无法使用'); return; }
+  markSkillUsed(player);
+  spendSkillEnergy(player,2);
+  const idx=Math.floor(Math.random()*hands[player].length);
+  const card=hands[player].splice(idx,1)[0];
+  discarded++;
+  if(giveEnergy) addSkillEnergy(player,3);
+  if(oppEnergy) addSkillEnergy(getOpponent(player),-3);
+  const label=giveEnergy?'获得3能量':'，对方减少3能量';
+  logImportant(player+' 使用【献祭'+(giveEnergy?'Ⅰ':'Ⅱ')+'】！弃掉 '+cardLabel(card)+label);
+  renderAll();
+}
+
+function doStorm(player){
+  const opp=getOpponent(player);
+  const minLen=Math.min(hands[player].length,hands[opp].length);
+  const target=4;
+  if(minLen<=target){ log('手牌最少方≤4张，风暴无效果'); return; }
+  markSkillUsed(player);
+  spendSkillEnergy(player,6);
+  const lose=minLen-target;
+  let turn=opp;
+  for(let i=0;i<lose*2;i++){
+    if(hands[turn].length===0){ turn=turn==='A'?'B':'A'; continue; }
+    const idx=Math.floor(Math.random()*hands[turn].length);
+    const card=hands[turn].splice(idx,1)[0];
+    discarded++;
+    log(turn+' 随机弃掉 '+cardLabel(card));
+    turn=turn==='A'?'B':'A';
+  }
+  logImportant(player+' 使用【风暴】！双方轮流弃牌至最少方为'+target+'张');
+  renderAll();
+}
+
+async function handlePendingGenerosity(slotEl){
+  const player=pendingSkill.player;
+  const slotIdx=parseInt(slotEl.dataset.slot);
+  const sk=findSkill('generosity');
+  if(hands[player].length===0){ log(player+' 手牌为空，慷慨无法使用'); resetSkillUI(); return; }
+  const opp=getOpponent(player);
+  if(hands[opp].length===0){ log(opp+' 手牌为空，慷慨无法使用'); resetSkillUI(); return; }
+  const energy=getSkillEnergy(player);
+  if(energy<sk.cost){ log(player+' 能量不足'); resetSkillUI(); return; }
+  const chosen=pickSmallestFromGroup(hands[player],fixedSlotOrder[slotIdx].key);
+  if(!chosen){ log('该卡组无卡牌'); return; }
+  spendSkillEnergy(player,sk.cost);
+  markSkillUsed(player);
+  const myIdx=hands[player].indexOf(chosen);
+  hands[player].splice(myIdx,1); hands[opp].push(chosen);
+  logImportant(player+' 使用【慷慨】！将 '+chosen.typeName+(chosen.value!==null?' '+chosen.value:'')+'（'+fixedSlotOrder[slotIdx].key+'组最小面值）给予 '+opp);
+  const lost=pickLargestFromRandomGroup(hands[opp]);
+  if(lost&&lost!==chosen){
+    const lostIdx=hands[opp].indexOf(lost);
+    hands[opp].splice(lostIdx,1); discarded++;
+    logImportant(opp+' 随机失去 '+lost.typeName+(lost.value!==null?' '+lost.value:'')+'（随机卡组最大面值）');
+  }else{ log(opp+' 无其他卡牌可失去'); }
+  resetSkillUI();
+  renderAll();
+}
+
+async function endReincarnation(player, triggeredBy){
+  if(player==='A') reincarnationA=false; else reincarnationB=false;
+  const count=tableCards.length;
+  for(let i=tableCards.length-1;i>=0;i--){
+    deck.push(tableCards[i]);
+  }
+  tableCards=[]; peekPreviewData=null;
+  logImportant(player+' 【轮回】结束（'+triggeredBy+'），'+count+' 张桌面卡倒序放回牌堆');
+  if(triggeredBy==='收卡'){
+    if(count>0){
+      await showReincarnationPick(player);
+    }
+  }
+  renderAll();
+  effectProcessing=false;
+  await endTurnNormally();
+}
+
+function showReincarnationPick(player){
+  return new Promise((resolve)=>{
+    if(tableCards.length>0){
+      log('桌面卡已回牌堆（选择仅用于加分记名）');
+      resolve(); return;
+    }
+    secondaryRow.innerHTML='<span style="font-weight:bold;">【轮回】选择一张桌面卡加入手牌并加分</span> <button class="btn btn-secondary" data-action="cancelReincarnation">跳过</button>';
+    const cardsBack=[];
+    for(let i=deck.length-1;i>=0&&cardsBack.length<8;i--){
+      if(deck[i].value!==null) cardsBack.push({card:deck[i],deckIdx:i});
+    }
+    if(cardsBack.length===0){ secondaryRow.innerHTML=''; resolve(); return; }
+    pendingSkill={skillId:'reincarnation_pick',player,cardsBack};
+    const dummyCards=[];
+    for(const {card} of cardsBack) dummyCards.push(card);
+    tableCards.push(...dummyCards);
+    renderTable();
+    tableEl.querySelectorAll('.table-card').forEach(el=>{
+      el.classList.add('highlight-table-card');
+      el.style.cursor='pointer';
+    });
+    const origClick=async(e)=>{
+      const tc=e.target.closest('.table-card.highlight-table-card');
+      if(tc){
+        const idx=parseInt(tc.dataset.index);
+        const card=tableCards[idx];
+        for(let i=tableCards.length-1;i>=0;i--){
+          if(tableCards[i]===card){ deck.push(tableCards[i]); break; }
+        }
+        tableCards=[];
+        hands[player].push(card);
+        scores[player]+=(card.value||0);
+        updateScores();
+        logImportant(player+' 选择 '+cardLabel(card)+' 加入手牌，再记一次加分（+'+card.value+'）');
+        resetSkillUI();
+        document.removeEventListener('click',origClick);
+        renderAll();
+        resolve();
+      }
+    };
+    document.addEventListener('click',origClick);
+    setTimeout(()=>{
+      if(pendingSkill&&pendingSkill.skillId==='reincarnation_pick'){
+        document.removeEventListener('click',origClick);
+        resetSkillUI();
+        renderAll(); resolve();
+      }
+    },30000);
+  });
+}
 
 const BUTTON_ACTIONS = {
   btnStart: ()=>openCustomModal(),
   btnReset: ()=>{ initGame(); log('游戏已重置'); },
   btnRules: ()=>openModal('modalRules'),
   btnSettings: ()=>openModal('modalSettings'),
-  btnScoreMode: ()=>openModal('modalScore'),
+  btnScoreMode: ()=>openModal('modalGame'),
   btnConfirmCustom: ()=>confirmCustomStart(),
-  btnSkillA: ()=>log('玩家A技能：功能待添加'),
-  btnPassA: ()=>log('玩家A跳过：功能待添加'),
-  btnSkillB: ()=>log('玩家B技能：功能待添加'),
-  btnPassB: ()=>log('玩家B跳过：功能待添加'),
+  btnSkillA: ()=>showSkillPanel('A'),
+  btnSkillB: ()=>showSkillPanel('B'),
+
 };
 
 function openModal(id){
   const modal=document.getElementById(id);
-  if(id==='modalScore'){
-    switchModalTab('modalScore', 'score-mode'+scoreMode);
+  if(id==='modalGame'){
+    showGameModeTab('score');
+    updateScoreToggleUI();
+    updateSkillToggleUI();
   }
   modal.classList.add('show');
 }
 
 function closeModal(id){
   document.getElementById(id).classList.remove('show');
+  if(id==='modalSettings') stopBgmAbout();
 }
 
-function switchModalTab(modalId, tabName){
-  const modal=document.getElementById(modalId);
+function showGameModeTab(tabName){
+  const modal=document.getElementById('modalGame');
   modal.querySelectorAll('.modal-tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===tabName));
-  modal.querySelectorAll('.modal-panel').forEach(p=>p.classList.toggle('active', p.id===tabName));
+  const sp=document.getElementById('score-panel');
+  const kp=document.getElementById('skill-panel');
+  if(sp) sp.style.display=tabName==='score'?'block':'none';
+  if(kp) kp.style.display=tabName==='skill'?'block':'none';
+  if(tabName==='skill') renderSkillPreview();
+}
+
+function renderSkillPreview(){
+  const container=document.getElementById('skillListPreview');
+  if(!container) return;
+  let html='<h4>⚡ 全部 12 个技能</h4><div class="skill-preview-grid">';
+  for(const sk of SKILL_LIST){
+    html+='<div class="skill-preview-item"><span class="sp-cost">'+sk.cost+'⚡</span><span class="sp-name">'+sk.name+'</span><span class="sp-desc">'+sk.desc+'</span></div>';
+  }
+  html+='</div>';
+  container.innerHTML=html;
+}
+
+function updateScoreToggleUI(){
+  const t1=document.getElementById('toggleScore1');
+  const t2=document.getElementById('toggleScore2');
+  if(t1) t1.classList.toggle('active', scoreMode===1);
+  if(t2) t2.classList.toggle('active', scoreMode===2);
+  const detail=document.getElementById('scoreDetail');
+  if(detail){
+    detail.textContent=scoreMode===1
+      ?'每个卡组取面值最高分，所有卡组分数累加。单张卡牌：分数×2；双倍卡组：该组分数×2。'
+      :'每个卡组取面值最高分+最低分，所有卡组分数累加。单张卡牌：分数×2；双倍卡组：该组分数×2。';
+  }
+}
+
+function updateSkillToggleUI(){
+  const t0=document.getElementById('toggleSkill0');
+  const t1=document.getElementById('toggleSkill1');
+  const t2=document.getElementById('toggleSkill2');
+  if(t0) t0.classList.toggle('active', skillMode===0);
+  if(t1) t1.classList.toggle('active', skillMode===1);
+  if(t2) t2.classList.toggle('active', skillMode===2);
 }
 
 function switchScoreMode(mode){
   scoreMode=mode;
-  switchModalTab('modalScore', 'score-mode'+mode);
-  closeModal('modalScore');
+  updateScoreToggleUI();
+  closeModal('modalGame');
   logImportant('记分模式切换为：模式 '+mode+'（'+(mode===1?'最高分之和':'最高分+最低分之和')+'），自动重开');
   initGame();
+}
+
+function switchSkillMode(mode){
+  skillMode=mode;
+  updateSkillToggleUI();
+  closeModal('modalGame');
+  const names=['全技能','随机分配4个','轮流选择4个'];
+  logImportant('技能模式切换为：'+names[mode]+'，自动重开');
+  initGame();
+}
+
+function switchModalTab(modalId, tabName){
+  if(modalId==='modalGame'){
+    showGameModeTab(tabName);
+    return;
+  }
+  const modal=document.getElementById(modalId);
+  modal.querySelectorAll('.modal-tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===tabName));
+  modal.querySelectorAll('.modal-panel').forEach(p=>p.classList.toggle('active', p.id===tabName));
 }
 
 function openCustomModal(){
@@ -867,7 +1655,7 @@ function openCustomModal(){
 
 function renderCustomGrid(){
   const grid=document.getElementById('customGrid');
-  const allTypes=[...fixedSlotOrder,{key:T.bomb,name:'爆炸卡'}];
+  const allTypes=[...fixedSlotOrder,{key:T.bomb,name:'💣 爆炸卡'}];
   let html='';
   for(const t of allTypes){
     const count=cardCounts[t.key];
@@ -910,6 +1698,8 @@ const DATA_ACTIONS = {
   collect: (player)=>{ if(player!==current) log('不是 '+player+' 的回合，无法操作'); else collect(current); },
   restart: ()=>initGame(),
   cancelMode: ()=>{ clearHighlights(); pendingMode=null; setPrimaryDefault(); },
+  cancelSkill: ()=>{ resetSkillUI(); },
+  cancelReincarnation: ()=>{ resetSkillUI(); renderAll(); },
   showSteal: ()=>startStealMode(current),
   showSub: ()=>startSubMode(current),
   showSwap: ()=>startSwapMode(current),
@@ -919,12 +1709,31 @@ document.addEventListener('click',async (e)=>{
   const modalTab=e.target.closest('.modal-tab');
   if(modalTab){
     const tabName=modalTab.dataset.tab;
-    if(tabName.startsWith('score-mode')){
-      const mode=parseInt(tabName.slice(-1));
-      switchScoreMode(mode);
+    if(tabName==='score'||tabName==='skill'){
+      switchModalTab('modalGame', tabName);
     }else{
       const modalId=modalTab.closest('.modal-overlay').id;
       switchModalTab(modalId, tabName);
+      if(tabName==='settings-about'){
+        if(bgmPlaying){
+          bgmSavedIdx=bgmIdx; bgmWasPlaying=true;
+        }
+        const hiddenIdx=BGM_TRACKS.findIndex(t=>t.hidden);
+        if(hiddenIdx!==-1) playBgmTrack(hiddenIdx);
+      }else{
+        stopBgmAbout();
+      }
+    }
+    return;
+  }
+
+  const settingsToggle=e.target.closest('.settings-toggle');
+  if(settingsToggle){
+    if(settingsToggle.dataset.score){
+      switchScoreMode(parseInt(settingsToggle.dataset.score));
+    }
+    if(settingsToggle.dataset.skill){
+      switchSkillMode(parseInt(settingsToggle.dataset.skill));
     }
     return;
   }
@@ -933,6 +1742,7 @@ document.addEventListener('click',async (e)=>{
   if(modalClose){ closeModal(modalClose.dataset.close); return; }
 
   if(e.target.classList.contains('modal-overlay') && e.target.classList.contains('show')){
+    if(e.target.id==='modalSettings') stopBgmAbout();
     e.target.classList.remove('show');
     return;
   }
@@ -959,10 +1769,35 @@ document.addEventListener('click',async (e)=>{
     return;
   }
 
+  if(pendingSkill){
+    const slotEl=e.target.closest('.hand-slot.highlight-slot');
+    if(pendingSkill.skillId==='generosity' && slotEl){
+      await handlePendingGenerosity(slotEl);
+      return;
+    }
+    if(pendingSkill.skillId==='reincarnation_pick') return;
+    return;
+  }
+
   const btn=e.target.closest('button');
   if(!btn) return;
 
+  if(btn.classList.contains('draft-btn') && btn.dataset.skill){
+    handleDraftPick(btn.dataset.skill);
+    return;
+  }
+
+  if(btn.classList.contains('draft-pool-btn') && btn.dataset.skill){
+    handleDraftPick(btn.dataset.skill);
+    return;
+  }
+
   if(BUTTON_ACTIONS[btn.id]){ BUTTON_ACTIONS[btn.id](); return; }
+
+  if(btn.classList.contains('skill-btn') && btn.dataset.skill && btn.dataset.player){
+    executeSkill(btn.dataset.player, btn.dataset.skill);
+    return;
+  }
 
   if(btn.dataset.guess){
     const [who,which]=btn.dataset.guess.split(',');
@@ -987,6 +1822,7 @@ async function handlePendingSteal(slotEl){
   logImportant(current+' 夺取了 '+opponent+' 的 '+chosen.typeName+(chosen.value!==null?' '+chosen.value:'')+'（'+fixedSlotOrder[slotIdx].key+'组，最小面值）');
   clearHighlights(); pendingMode=null;
   renderAll();
+  await animateCardToTable(opponent);
   await afterPlaceCheck();
 }
 
@@ -1000,6 +1836,7 @@ async function handlePendingSub(slotEl){
   logImportant(current+' 替身：从手牌抽取 '+chosen.typeName+(chosen.value!==null?' '+chosen.value:'')+'（'+fixedSlotOrder[slotIdx].key+'组，最小面值）');
   clearHighlights(); pendingMode=null;
   renderAll();
+  await animateCardToTable(current);
   await afterPlaceCheck();
 }
 
@@ -1007,10 +1844,15 @@ async function handlePendingSwap(tableCardEl){
   const idx=parseInt(tableCardEl.dataset.index);
   const swapIdx=pendingMode.params.swapIdx;
   if(idx===swapIdx){ log('不能选择换位卡自身');return; }
+  const card1=document.getElementById('table-card-'+idx);
+  const card2=document.getElementById('table-card-'+swapIdx);
+  const rect1=card1?card1.getBoundingClientRect():null;
+  const rect2=card2?card2.getBoundingClientRect():null;
   [tableCards[idx],tableCards[swapIdx]]=[tableCards[swapIdx],tableCards[idx]];
   logImportant(current+' 换位：'+tableCards[swapIdx].typeName+' ↔ 换位卡');
   clearHighlights(); pendingMode=null;
   renderAll();
+  if(rect1&&rect2) await animateSwapCards(idx,swapIdx,rect1,rect2);
   await checkRightmostCardEffect(true);
   if(!effectProcessing) return;
   effectProcessing=false;
@@ -1019,23 +1861,29 @@ async function handlePendingSwap(tableCardEl){
 }
 
 let bgmAutoStarted = false;
+let bgmSavedIdx = -1, bgmWasPlaying = false;
+function stopBgmAbout(){
+  const hiddenIdx=BGM_TRACKS.findIndex(t=>t.hidden);
+  if(hiddenIdx!==-1 && bgmPlaying && bgmIdx===hiddenIdx){
+    stopBgm();
+    if(bgmWasPlaying && bgmSavedIdx>=0){
+      bgmIdx=bgmSavedIdx;
+      bgmSavedIdx=-1; bgmWasPlaying=false;
+      playBgmTrack(bgmIdx);
+    }
+  }
+}
 function startRandomBgm(){
   if(bgmAutoStarted) return;
   bgmAutoStarted = true;
   if(!audioCtx){ initAudioSystem(); }
   if(!audioCtx) return;
   if(audioCtx.state==='suspended'){ audioCtx.resume().catch(()=>{}); }
-  const cats = Object.keys(BGM_TRACKS);
-  const randomCat = cats[Math.floor(Math.random()*cats.length)];
-  const tracks = BGM_TRACKS[randomCat];
-  const randomIdx = Math.floor(Math.random()*tracks.length);
-  bgmCat = randomCat; bgmIdx = randomIdx;
-  playBgmTrack(bgmCat, bgmIdx);
-  document.querySelectorAll('.bgm-cat-btn').forEach(b=>{
-    b.classList.toggle('active', b.dataset.cat===bgmCat);
-  });
+  const visible=BGM_TRACKS.reduce((a,t,i)=>{if(!t.hidden)a.push(i);return a;},[]);
+  bgmIdx = visible[Math.floor(Math.random()*visible.length)];
+  playBgmTrack(bgmIdx);
   renderBgmTracklist();
-  logHighlight('🎵 随机播放：'+tracks[randomIdx].name);
+  logHighlight('🎵 随机播放：'+BGM_TRACKS[bgmIdx].name);
 }
 
 window.addEventListener('load',()=>{
@@ -1047,31 +1895,45 @@ window.addEventListener('load',()=>{
 
 /* ========== 音频系统 ========== */
 let audioCtx=null, bgmGain=null, bgmOsc=[], bgmPlaying=false, bgmVolume=0.5;
-let bgmCat='hakimi', bgmIdx=0, bgmTimeout=null, bgmNoteIdx=0, bgmTotalNotes=0, bgmProgressTimer=null;
+let bgmIdx=0, bgmTimeout=null, bgmNoteIdx=0, bgmTotalNotes=0, bgmProgressTimer=null;
 
-const BGM_TRACKS={
-  hakimi:[
-    {name:'🐱 跳跃猫咪',dur:'0:45',notes:[523,659,784,659,523,440,392,523,587,659,523,440,392,349,330,392],tempo:0.18},
-    {name:'🐱 毛球圆舞曲',dur:'0:50',notes:[440,523,587,659,784,880,784,659,587,523,440,392,349,330,294,330],tempo:0.16},
-    {name:'🐱 午后阳光',dur:'0:42',notes:[392,440,523,392,440,523,587,523,440,392,349,330,294,330,349,392],tempo:0.2},
-    {name:'🐱 小鱼干之歌',dur:'0:48',notes:[330,392,440,494,523,587,523,494,440,392,440,494,523,440,392,330],tempo:0.17},
-    {name:'🐱 窗台小憩',dur:'0:38',notes:[587,523,494,440,392,349,330,349,392,440,494,523,587,659,587,523],tempo:0.19},
-  ],
-  modern:[
-    {name:'🎹 晨光',dur:'1:00',notes:[262,330,392,330,262,330,392,523,392,330,262,294,330,262,220,262],tempo:0.35},
-    {name:'🎹 星空漫步',dur:'0:55',notes:[330,392,440,392,330,294,262,294,330,392,440,523,440,392,330,294],tempo:0.3},
-    {name:'🎹 静谧之湖',dur:'0:48',notes:[196,262,330,262,196,262,330,392,330,262,196,220,247,262,294,330],tempo:0.32},
-    {name:'🎹 雨后初晴',dur:'0:52',notes:[294,349,392,440,349,392,440,523,440,392,349,294,262,294,330,349],tempo:0.33},
-    {name:'🎹 远山淡影',dur:'0:44',notes:[220,262,294,330,392,330,294,262,220,247,262,294,330,262,220,196],tempo:0.36},
-  ],
-  classical:[
-    {name:'🎻 小步舞曲',dur:'1:10',notes:[392,440,494,523,587,523,494,440,392,440,494,523,587,659,587,523,494,440,392,349,330,349,392,440],tempo:0.22},
-    {name:'🎻 月光奏鸣曲',dur:'1:05',notes:[262,330,349,392,440,392,349,330,262,330,349,392,349,330,262,294,330,262,247,262],tempo:0.25},
-    {name:'🎻 春之圆舞曲',dur:'0:55',notes:[523,587,659,784,880,784,659,587,523,494,523,587,659,587,523,494,440,392,349,330],tempo:0.2},
-    {name:'🎻 G弦咏叹调',dur:'1:02',notes:[196,262,330,349,392,440,494,523,494,440,392,349,330,294,262,330,294,262,247,220,196,247,262,294],tempo:0.24},
-    {name:'🎻 卡农片段',dur:'0:58',notes:[262,330,392,440,523,440,392,330,262,330,392,440,523,587,523,440,392,440,523,494,440,392,349,330],tempo:0.21},
-  ]
-};
+const BGM_TRACKS=[
+  {name:'🎵 欢乐颂 — 贝多芬',dur:'0:35',notes:[
+    [659,330,392],659,698,784, [784,247,294],698,659,587, [523,330,392],523,587,659, [659,247,294],587,587,587,
+    [659,330,392],659,698,784, [784,247,294],698,659,587, [523,330,392],523,587,659, [587,247,294],523,523,523,
+    [587,175,220],587,659,523, [587,247,294],659,698,659, [523,330,392],587,659,698, [659,247,294],587,523,587,
+    [659,330,392],659,698,784, [784,247,294],698,659,587, [523,330,392],523,587,659, [587,247,294],523,523,523,
+    [1319,330,392],1319,1397,1568, [1568,247,294],1397,1319,1175, [1047,330,392],1047,1175,1319, [1319,247,294],1175,1175,1175,
+    [1319,330,392],1319,1397,1568, [1568,247,294],1397,1319,1175, [1047,330,392],1047,1175,1319, [1175,247,294],1047,1047,1047,
+    [1175,175,220],1175,1319,1047, [1175,247,294],1319,1397,1319, [1047,330,392],1175,1319,1397, [1319,247,294],1175,1047,1175,
+    [1319,330,392],1319,1397,1568, [1568,247,294],1397,1319,1175, [1047,330,392],1047,1175,1319, [1175,247,294],1047,1047,1047,
+    [784,330,392],784,698,659, [784,330,392],784,698,659, [587,247,294],523,587,659, [784,330,392],659,587,523,
+    [523,330,392],523,587,659, [784,330,392],784,698,659, [587,247,294],523,587,659, [523,330,392],523,523,523
+  ],tempo:0.22},
+  {name:'🐱 跳跃猫咪',dur:'0:45',notes:[[523,330,392],659,784,659,[523,262,330],440,392,523,[587,220,262],659,523,440,[392,247,294],349,330,392],tempo:0.18},
+  {name:'🐱 毛球圆舞曲',dur:'0:50',notes:[[440,330,392],523,587,659,[784,247,294],880,784,659,[587,262,330],523,440,392,[349,220,262],330,294,330],tempo:0.16},
+  {name:'🐱 午后阳光',dur:'0:42',notes:[[392,330,392],440,523,392,[440,262,330],523,587,523,[440,220,262],392,349,330,[294,247,294],330,349,392],tempo:0.2},
+  {name:'🐱 小鱼干之歌',dur:'0:48',notes:[[330,330,392],392,440,494,[523,247,294],587,523,494,[440,262,330],392,440,494,[523,220,262],440,392,330],tempo:0.17},
+  {name:'🐱 窗台小憩',dur:'0:38',notes:[[587,262,330],523,494,440,[392,247,294],349,330,349,[392,220,262],440,494,523,[587,330,392],659,587,523],tempo:0.19},
+  {name:'🎹 晨光',dur:'1:00',notes:[[262,330,392],330,392,330,[262,247,294],330,392,523,[392,262,330],330,262,294,[330,220,262],262,220,262],tempo:0.35},
+  {name:'🎹 星空漫步',dur:'0:55',notes:[[330,262,330],392,440,392,[330,220,262],294,262,294,[330,330,392],392,440,523,[440,247,294],392,330,294],tempo:0.3},
+  {name:'🎹 静谧之湖',dur:'0:48',notes:[[196,330,392],262,330,262,[196,196,247],262,330,392,[330,262,330],262,196,220,[247,220,262],262,294,330],tempo:0.32},
+  {name:'🎹 雨后初晴',dur:'0:52',notes:[[294,220,262],349,392,440,[349,247,294],392,440,523,[440,330,392],392,349,294,[262,262,330],294,330,349],tempo:0.33},
+  {name:'🎹 远山淡影',dur:'0:44',notes:[[220,262,330],262,294,330,[392,247,294],330,294,262,[220,220,262],247,262,294,[330,330,392],262,220,196],tempo:0.36},
+  {name:'🎻 小步舞曲',dur:'1:10',notes:[[392,330,392],440,494,523,[587,247,294],523,494,440,[392,330,392],440,494,523,[587,247,294],659,587,523,[494,330,392],440,392,349,[330,247,294],349,392,440],tempo:0.22},
+  {name:'🎻 月光奏鸣曲',dur:'1:05',notes:[[262,262,330],330,349,392,[440,220,262],392,349,330,[262,330,392],330,349,392,[349,247,294],330,262,294,[330,330,392],262,247,262],tempo:0.25},
+  {name:'🎻 春之圆舞曲',dur:'0:55',notes:[[523,330,392],587,659,784,[880,247,294],784,659,587,[523,262,330],494,523,587,[659,220,262],587,523,494,[440,247,294],392,349,330],tempo:0.2},
+  {name:'🎻 G弦咏叹调',dur:'1:02',notes:[[196,330,392],262,330,349,[392,262,330],440,494,523,[494,220,262],440,392,349,[330,247,294],294,262,330,[294,330,392],262,247,220,[196,262,330],247,262,294],tempo:0.24},
+  {name:'🎻 卡农片段',dur:'0:58',notes:[[262,330,392],330,392,440,[523,247,294],440,392,330,[262,262,330],330,392,440,[523,196,247],587,523,440,[392,220,262],440,523,494,[440,330,392],392,349,330],tempo:0.21},
+  {name:'🌸 穿越时空的思恋',dur:'0:34',hidden:true,notes:[
+    [440,262,330],494,523,587, [392,247,294],587,523,494, [349,220,262],392,440,523, [392,247,294],494,494,494,
+    [659,330,392],698,784,880, [587,349,440],698,659,587, [440,262,330],494,523,587, [659,330,392],659,659,659,
+    [587,349,440],659,698,784, [349,220,262],698,659,587, [440,262,330],494,440,523, [349,220,262],698,698,698,
+    [784,349,440],880,988,1047, [523,330,392],1047,988,880, [587,349,440],698,784,880, [659,330,392],988,988,988,
+    [440,262,330],494,523,587, [392,247,294],587,523,494, [349,220,262],392,440,523, [392,247,294],494,494,494,
+    [523,330,392],587,659,784, [440,262,330],784,659,587, [440,262,330],494,440,494, [440,262,330],523,523,523
+  ],tempo:0.35},
+];
 
 async function playSfx(type){
   if(!audioCtx){ initAudioSystem(); }
@@ -1144,36 +2006,58 @@ function stopBgm(){
   updateBgmUI();
 }
 
-function playBgmTrack(cat,idx){
+function playBgmTrack(idx){
   stopBgm();
   if(!audioCtx){initAudioSystem();}
   if(!audioCtx) return;
   if(audioCtx.state==='suspended'){
     audioCtx.resume().then(()=>{
-      playBgmTrackInner(cat,idx);
+      playBgmTrackInner(idx);
     }).catch(()=>{});
     return;
   }
-  playBgmTrackInner(cat,idx);
+  playBgmTrackInner(idx);
 }
-function playBgmTrackInner(cat,idx){
-  bgmCat=cat; bgmIdx=idx; bgmNoteIdx=0;
-  const track=BGM_TRACKS[cat][idx];
-  bgmTotalNotes=track.notes.length;
-  const notes=track.notes, tempo=track.tempo;
+function playBgmTrackInner(idx){
+  bgmIdx=idx; bgmNoteIdx=0;
+  let track=BGM_TRACKS[idx];
+  let notes=track.notes, tempo=track.tempo;
+  bgmTotalNotes=notes.length;
   function playNext(){
     if(!bgmPlaying) return;
-    const freq=notes[bgmNoteIdx%notes.length];
-    const osc=audioCtx.createOscillator();
-    const gain=audioCtx.createGain();
-    osc.type=cat==='hakimi'?'triangle':cat==='modern'?'sine':'triangle';
-    osc.frequency.value=freq;
-    gain.gain.value=0;
-    gain.gain.linearRampToValueAtTime(0.15,tempo*0.05+audioCtx.currentTime);
-    gain.gain.linearRampToValueAtTime(0,tempo*0.7+audioCtx.currentTime);
-    osc.connect(gain); gain.connect(bgmGain);
-    osc.start(); osc.stop(audioCtx.currentTime+tempo*0.8);
-    bgmOsc.push(osc);
+    const loopSec = notes.length * tempo;      // 单次循环时长
+    const elapsedSec = (bgmNoteIdx/notes.length) * loopSec;  // 已播放时长
+    if(bgmNoteIdx>0 && bgmNoteIdx%notes.length===0){
+      if(elapsedSec >= 20 && Math.random() < 0.9){
+        const visible=BGM_TRACKS.reduce((a,t,i)=>{if(!t.hidden)a.push(i);return a;},[]);
+        if(visible.length>1){
+          let newIdx=visible[Math.floor(Math.random()*visible.length)];
+          while(newIdx===bgmIdx) newIdx=visible[Math.floor(Math.random()*visible.length)];
+          bgmIdx=newIdx; bgmNoteIdx=0;
+          track=BGM_TRACKS[bgmIdx];
+          notes=track.notes; tempo=track.tempo;
+          bgmTotalNotes=notes.length;
+          updateBgmUI();
+          playNext();
+          return;
+        }
+      }
+    }
+    const noteData=notes[bgmNoteIdx%notes.length];
+    const freqs=Array.isArray(noteData)?noteData:[noteData];
+    const isChord=Array.isArray(noteData);
+    freqs.forEach(freq=>{
+      const osc=audioCtx.createOscillator();
+      const gain=audioCtx.createGain();
+      osc.type=isChord?'sine':'triangle';
+      osc.frequency.value=freq;
+      gain.gain.value=0;
+      gain.gain.linearRampToValueAtTime(isChord?0.07:0.15,tempo*0.05+audioCtx.currentTime);
+      gain.gain.linearRampToValueAtTime(0,tempo*0.7+audioCtx.currentTime);
+      osc.connect(gain); gain.connect(bgmGain);
+      osc.start(); osc.stop(audioCtx.currentTime+tempo*0.8);
+      bgmOsc.push(osc);
+    });
     bgmNoteIdx++;
     updateBgmProgress();
     bgmTimeout=setTimeout(playNext,tempo*1000);
@@ -1187,13 +2071,13 @@ function playBgmTrackInner(cat,idx){
 function updateBgmProgress(){
   const fill=document.getElementById('bgmProgressFill');
   if(fill){
-    const pct=bgmPlaying?Math.min(100,(bgmNoteIdx/bgmTotalNotes)*100):0;
+    const pct=bgmPlaying?Math.min(100,((bgmNoteIdx%bgmTotalNotes)/bgmTotalNotes)*100):0;
     fill.style.width=pct+'%';
   }
 }
 
 function toggleBgm(){
-  if(bgmPlaying){stopBgm();}else{playBgmTrack(bgmCat,bgmIdx);}
+  if(bgmPlaying){stopBgm();}else{playBgmTrack(bgmIdx);}
 }
 
 function setBgmVolume(val){
@@ -1208,7 +2092,7 @@ function updateBgmUI(){
   const nowEl=document.getElementById('bgmNow');
   if(playBtn) playBtn.textContent=bgmPlaying?'||':'▶';
   if(nowEl){
-    nowEl.textContent=bgmPlaying?BGM_TRACKS[bgmCat][bgmIdx].name:'未播放';
+    nowEl.textContent=bgmPlaying?BGM_TRACKS[bgmIdx].name:'未播放';
   }
   renderBgmTracklist();
 }
@@ -1216,13 +2100,13 @@ function updateBgmUI(){
 function renderBgmTracklist(){
   const list=document.getElementById('bgmTracklist');
   if(!list) return;
-  const tracks=BGM_TRACKS[bgmCat];
-  list.innerHTML=tracks.map((t,i)=>
-    '<div class="bgm-track'+(bgmPlaying&&bgmIdx===i?' playing':'')+'" data-bgm-idx="'+i+'">'+
+  list.innerHTML=BGM_TRACKS.filter(t=>!t.hidden).map((t,i)=>{
+    const tIdx=BGM_TRACKS.indexOf(t);
+    return '<div class="bgm-track'+(bgmPlaying&&bgmIdx===tIdx?' playing':'')+'" data-bgm-idx="'+tIdx+'">'+
     '<span class="track-num">'+(i+1)+'</span>'+
     '<span class="track-name">'+t.name+'</span>'+
-    '<span class="track-dur">'+t.dur+'</span></div>'
-  ).join('');
+    '<span class="track-dur">'+t.dur+'</span></div>';
+  }).join('');
 }
 
 /* ========== 设置界面交互 ========== */
@@ -1230,26 +2114,21 @@ function initSettingsUI(){
   const volSlider=document.getElementById('volumeSlider');
   if(volSlider) volSlider.addEventListener('input',()=>setBgmVolume(volSlider.value));
   document.addEventListener('click',e=>{
-    const catBtn=e.target.closest('.bgm-cat-btn');
-    if(catBtn){
-      document.querySelectorAll('.bgm-cat-btn').forEach(b=>b.classList.remove('active'));
-      catBtn.classList.add('active');
-      bgmCat=catBtn.dataset.cat; bgmIdx=0;
-      if(bgmPlaying) playBgmTrack(bgmCat,0); else renderBgmTracklist();
-      return;
-    }
     const trackEl=e.target.closest('.bgm-track');
     if(trackEl){
-      playBgmTrack(bgmCat,parseInt(trackEl.dataset.bgmIdx));
+      playBgmTrack(parseInt(trackEl.dataset.bgmIdx));
       return;
     }
     const btn=e.target.closest('#bgmPlay,#bgmPrev,#bgmNext');
     if(btn){
       if(btn.id==='bgmPlay') toggleBgm();
       else{
-        const tracks=BGM_TRACKS[bgmCat];
-        bgmIdx=btn.id==='bgmPrev'?(bgmIdx-1+tracks.length)%tracks.length:(bgmIdx+1)%tracks.length;
-        playBgmTrack(bgmCat,bgmIdx);
+        const visible=BGM_TRACKS.reduce((a,t,i)=>{if(!t.hidden)a.push(i);return a;},[]);
+        let cur=visible.indexOf(bgmIdx);
+        if(cur===-1) cur=0;
+        cur=btn.id==='bgmPrev'?(cur-1+visible.length)%visible.length:(cur+1)%visible.length;
+        bgmIdx=visible[cur];
+        playBgmTrack(bgmIdx);
       }
       return;
     }
