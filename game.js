@@ -37,6 +37,9 @@ let skillUsedA=false, skillUsedB=false;
 let pendingSkill=null;
 let draftPhase=false, draftPlayer=null, draftAvailable=[], draftPickCount=0;
 let playerSkillsA=[], playerSkillsB=[];
+let statDrawsA=0, statDrawsB=0, statSkillsA=0, statSkillsB=0, statBombs=0, statCollisions=0, statMaxCombo=0, statComboChain=0;
+
+function isBusy(){ return effectProcessing||pendingMode||pendingSkill||gameOver||guessPhase||draftPhase; }
 
 const cardCounts = {
   [T.normal]:8, [T.double]:8, [T.peek]:8, [T.steal]:8,
@@ -350,7 +353,7 @@ function renderTable(){
     const c=tableCards[i];
     const el=document.createElement('div');
     el.className='table-card';
-    if(i>=tableCards.length-newCount) el.classList.add('card-new');
+    if(i>=tableCards.length-newCount){ el.classList.add('card-new'); el.style.opacity='0'; }
     el.dataset.index=i;
     el.id='table-card-'+i;
     if(c.value===null){
@@ -397,12 +400,20 @@ function checkDuplicateWithNew(){
   return false;
 }
 
-async function zoomCardAnimate(index){
+function findDuplicateIndex(){
+  if(tableCards.length<2) return -1;
+  const lastType=tableCards[tableCards.length-1].type;
+  for(let i=0;i<tableCards.length-1;i++){
+    if(tableCards[i].type===lastType) return i;
+  }
+  return -1;
+}
+
+function zoomCardAnimate(index){
   const dom=document.getElementById('table-card-'+index);
   if(!dom) return;
   dom.classList.add('zoom-active');
-  await sleep(1200);
-  dom.classList.remove('zoom-active');
+  setTimeout(()=>dom.classList.remove('zoom-active'),1200);
 }
 
 function spawnExplosionParticles(dom){
@@ -459,30 +470,64 @@ function spawnCardSparkle(dom){
   }
 }
 
+function makeFlyClone(className, rect, duration){
+  const dur=duration||'.45s';
+  const el=document.createElement('div');
+  el.className=className;
+  el.style.cssText='position:fixed;left:'+rect.left+'px;top:'+rect.top+'px;'+
+    'width:'+rect.width+'px;height:'+rect.height+'px;'+
+    'z-index:9999;transition:all '+dur+' cubic-bezier(.34,1.56,.64,1);pointer-events:none;';
+  document.body.appendChild(el);
+  return el;
+}
+function animateCloneTo(clone, rect){
+  clone.style.left=rect.left+'px'; clone.style.top=rect.top+'px';
+  clone.style.width=rect.width+'px'; clone.style.height=rect.height+'px';
+  clone.style.transform='rotate(0deg)';
+}
+
 async function animateCardsFlyToHand(player){
-  const cards=tableEl.querySelectorAll('.table-card');
-  if(cards.length===0) return;
-  const handPanel=player==='A'?handA:handB;
-  const toRect=handPanel.getBoundingClientRect();
+  const peekEl=document.getElementById('peekPreview');
+  if(peekEl) peekEl.style.opacity='0';
+  const cardEls=Array.from(tableEl.querySelectorAll('.table-card'));
+  if(cardEls.length===0) return;
+  const handContainer=player==='A'?handA:handB;
+  const slots=handContainer.querySelectorAll('.hand-slot');
   const clones=[];
-  cards.forEach(cardEl=>{
-    const fromRect=cardEl.getBoundingClientRect();
-    const clone=cardEl.cloneNode(true);
-    clone.style.cssText='position:fixed;left:'+fromRect.left+'px;top:'+fromRect.top+'px;'+
-      'width:'+fromRect.width+'px;height:'+fromRect.height+'px;'+
-      'z-index:9999;transition:all .5s cubic-bezier(.4,0,.2,1);pointer-events:none;';
+  cardEls.forEach((el,i)=>{
+    const card=tableCards[i];
+    if(!card) return;
+    const slotIdx=fixedSlotOrder.findIndex(s=>s.key===card.type);
+    if(slotIdx<0||slotIdx>=slots.length) return;
+    const r=el.getBoundingClientRect();
+    const clone=document.createElement('div');
+    clone.className='table-card';
+    clone.style.cssText='position:fixed;left:'+r.left+'px;top:'+r.top+'px;'+
+      'width:'+r.width+'px;height:'+r.height+'px;'+
+      'z-index:99999;pointer-events:none;transition:none;';
+    clone.innerText=el.innerText;
     document.body.appendChild(clone);
-    clones.push(clone);
+    clones.push({clone,slot:slots[slotIdx],slotIdx});
+    el.style.opacity='0';
   });
-  await sleep(50);
-  clones.forEach(c=>{
-    c.style.left=(toRect.left+toRect.width/2-c.offsetWidth/2)+'px';
-    c.style.top=(toRect.top+toRect.height/2-c.offsetHeight/2)+'px';
-    c.style.transform='scale(.25)';
-    c.style.opacity='.4';
+  if(clones.length===0) return;
+  void clones[0].clone.offsetWidth;
+  await sleep(30);
+  const slotI=Array(slots.length).fill(0);
+  clones.forEach((c,i)=>{
+    const slotRect=c.slot.getBoundingClientRect();
+    const cr=c.clone.getBoundingClientRect();
+    const nth=slotI[c.slotIdx]++;
+    const tx=slotRect.left+slotRect.width/2-cr.left-cr.width/2+(nth*3);
+    const ty=slotRect.top+slotRect.height/2-cr.top-cr.height/2+(nth*3);
+    c.clone.style.transition='all .5s cubic-bezier(.34,1.56,.64,1)';
+    c.clone.style.transitionDelay=(i*0.05)+'s';
+    c.clone.style.transform='translate('+tx+'px,'+ty+'px) rotate('+((i%2?-1:1)*6)+'deg) scale(.6)';
+    c.clone.style.opacity='.3';
   });
-  await sleep(600);
-  clones.forEach(c=>c.remove());
+  await sleep(100+clones.length*50+500);
+  clones.forEach(c=>c.clone.remove());
+  cardEls.forEach(el=>{ el.style.opacity=''; });
 }
 
 async function collectTableToHand(player, animate=true){
@@ -493,27 +538,33 @@ async function collectTableToHand(player, animate=true){
   return count;
 }
 
-async function animateCardToTable(fromPlayer){
-  const lastCard=tableEl.querySelector('.table-card:last-child');
-  if(!lastCard) return;
-  const toRect=lastCard.getBoundingClientRect();
-  lastCard.style.opacity='0';
-  const handPanel=fromPlayer==='A'?handA:handB;
-  const fromRect=handPanel.getBoundingClientRect();
+async function animateCardToTable(fromSlotEl){
+  if(!fromSlotEl) return;
+  const newCard=tableEl.querySelector('.table-card.card-new');
+  if(!newCard) return;
+  newCard.classList.remove('card-new');
+  newCard.style.animation='none';
+  const toRect=newCard.getBoundingClientRect();
+  const fromRect=fromSlotEl.getBoundingClientRect();
+  const tx=fromRect.left+fromRect.width/2-toRect.left-toRect.width/2;
+  const ty=fromRect.top+fromRect.height/2-toRect.top-toRect.height/2;
   const clone=document.createElement('div');
   clone.className='table-card';
-  clone.style.cssText='position:fixed;left:'+(fromRect.left+fromRect.width/2-30)+'px;top:'+
-    (fromRect.top+fromRect.height/2-20)+'px;width:60px;height:40px;'+
-    'z-index:9999;transition:all .5s cubic-bezier(.4,0,.2,1);pointer-events:none;';
+  clone.style.cssText='position:fixed;left:'+toRect.left+'px;top:'+toRect.top+'px;'+
+    'width:'+toRect.width+'px;height:'+toRect.height+'px;'+
+    'z-index:99999;pointer-events:none;transition:none;'+
+    'transform:translate('+tx+'px,'+ty+'px) rotate(10deg) scale(.7);opacity:0;';
+  clone.innerText=newCard.innerText;
   document.body.appendChild(clone);
-  await sleep(50);
-  clone.style.left=toRect.left+'px';
-  clone.style.top=toRect.top+'px';
-  clone.style.width=toRect.width+'px';
-  clone.style.height=toRect.height+'px';
-  await sleep(600);
+  newCard.style.opacity='0';
+  void clone.offsetWidth;
+  clone.style.opacity='1';
+  await sleep(30);
+  clone.style.transition='all .5s cubic-bezier(.34,1.56,.64,1)';
+  clone.style.transform='translate(0,0) rotate(0deg) scale(1)';
+  await sleep(550);
   clone.remove();
-  lastCard.style.opacity='1';
+  newCard.style.opacity='1';
 }
 
 async function animateSwapCards(idx1,idx2,rect1,rect2){
@@ -521,27 +572,41 @@ async function animateSwapCards(idx1,idx2,rect1,rect2){
   const newCard2=document.getElementById('table-card-'+idx2);
   if(newCard1) newCard1.style.opacity='0';
   if(newCard2) newCard2.style.opacity='0';
-  const clone1=document.createElement('div');
-  clone1.className='table-card';
-  clone1.style.cssText='position:fixed;left:'+rect1.left+'px;top:'+rect1.top+'px;'+
-    'width:'+rect1.width+'px;height:'+rect1.height+'px;'+
-    'z-index:9999;transition:all .5s cubic-bezier(.4,0,.2,1);pointer-events:none;';
-  const clone2=document.createElement('div');
-  clone2.className='table-card';
-  clone2.style.cssText='position:fixed;left:'+rect2.left+'px;top:'+rect2.top+'px;'+
-    'width:'+rect2.width+'px;height:'+rect2.height+'px;'+
-    'z-index:9999;transition:all .5s cubic-bezier(.4,0,.2,1);pointer-events:none;';
-  document.body.appendChild(clone1);
-  document.body.appendChild(clone2);
-  await sleep(50);
-  clone1.style.left=rect2.left+'px'; clone1.style.top=rect2.top+'px';
-  clone1.style.width=rect2.width+'px'; clone1.style.height=rect2.height+'px';
-  clone2.style.left=rect1.left+'px'; clone2.style.top=rect1.top+'px';
-  clone2.style.width=rect1.width+'px'; clone2.style.height=rect1.height+'px';
-  await sleep(600);
+  const clone1=makeFlyClone('table-card',rect1,'.35s');
+  const clone2=makeFlyClone('table-card',rect2,'.35s');
+  await sleep(30);
+  animateCloneTo(clone1,rect2);
+  animateCloneTo(clone2,rect1);
+  await sleep(420);
   clone1.remove(); clone2.remove();
   if(newCard1) newCard1.style.opacity='1';
   if(newCard2) newCard2.style.opacity='1';
+}
+
+async function animateDrawCardFly(){
+  const newCard=tableEl.querySelector('.table-card.card-new');
+  if(!newCard) return;
+  newCard.classList.remove('card-new');
+  newCard.style.animation='none';
+  const rect=newCard.getBoundingClientRect();
+  const offsetY=window.innerHeight-rect.top+20;
+  const clone=document.createElement('div');
+  clone.className='table-card';
+  clone.style.cssText='position:fixed;left:'+rect.left+'px;top:'+rect.top+'px;'+
+    'width:'+rect.width+'px;height:'+rect.height+'px;'+
+    'z-index:99999;pointer-events:none;transition:none;'+
+    'transform:translateY('+offsetY+'px) rotate(15deg) scale(.6);opacity:0;';
+  clone.innerText=newCard.innerText;
+  document.body.appendChild(clone);
+  newCard.style.opacity='0';
+  void clone.offsetWidth;
+  clone.style.opacity='1';
+  await sleep(30);
+  clone.style.transition='all .5s cubic-bezier(.34,1.56,.64,1)';
+  clone.style.transform='translateY(0) rotate(0deg) scale(1)';
+  await sleep(550);
+  clone.remove();
+  newCard.style.opacity='1';
 }
 
 async function bombExplodeAnimate(){
@@ -705,6 +770,10 @@ function showVictoryAnimation(resultText, scoreA, scoreB){
     '<div class="victory-emoji">🏆</div>'+
     '<div class="victory-text">'+resultText+'</div>'+
     '<div class="victory-scores">🦊 玩家A：'+scoreA+' 分 ｜ 🐻 玩家B：'+scoreB+' 分</div>'+
+    '<div class="victory-stats">'+
+    '📊 总回合：'+turnCount+' | 💣 爆炸：'+statBombs+' | 💥 撞组：'+statCollisions+' | ⚡ 连击：'+statMaxCombo+'<br>'+
+    '🃏 A抽卡：'+statDrawsA+' 技能：'+statSkillsA+' | 🃏 B抽卡：'+statDrawsB+' 技能：'+statSkillsB+
+    '</div>'+
     '</div>';
   document.body.appendChild(overlay);
   requestAnimationFrame(()=>overlay.classList.add('show'));
@@ -896,7 +965,7 @@ async function checkRightmostCardEffect(skipSwap){
     return 'normal';
   }
 
-  if(card.type===T.combo){ logHighlight('连击卡：强制抽取下一张！'); await sleep(600); return 'continue'; }
+  if(card.type===T.combo){ statComboChain++; if(statComboChain>statMaxCombo) statMaxCombo=statComboChain; logHighlight('连击卡：强制抽取下一张！'); await sleep(600); return 'continue'; }
   if(card.type===T.lucky){ renderAll(); effectProcessing=false; await startLuckySequence(current); return 'end'; }
   if(card.type===T.peek){
     if(deck.length>0){
@@ -939,7 +1008,7 @@ function handleShieldProtection(player){
   for(let i=tableCards.length-1;i>=0;i--){
     if(tableCards[i].type===T.shield){ lastShieldIdx=i; break; }
   }
-  if(lastShieldIdx===-1) return false;
+  if(lastShieldIdx===-1) return;
   const leftCards=tableCards.slice(0,lastShieldIdx);
   for(const c of leftCards) placeCardIntoHand(player,c);
   const rightCards=tableCards.slice(lastShieldIdx);
@@ -947,7 +1016,6 @@ function handleShieldProtection(player){
   tableCards=[];
   peekPreviewData=null;
   logImportant('护盾保护！左侧 '+leftCards.length+' 张回收进手牌，护盾及右侧 '+rightCards.length+' 张弃掉');
-  return true;
 }
 
 async function handleTableStateCheck(player){
@@ -957,6 +1025,7 @@ async function handleTableStateCheck(player){
   const isBlessing2=player==='A'?blessing2A:blessing2B;
 
   if(card.type===T.bomb){
+    statBombs++;
     if(isBlessing1){
       logImportant('【护佑Ⅰ】生效，无视爆炸，强制收卡！');
       tableCards.pop(); discarded++;
@@ -994,6 +1063,7 @@ async function handleTableStateCheck(player){
     return 'end';
   }
   if(checkDuplicateWithNew()){
+    statCollisions++;
     if(isBlessing2){
       logImportant('【护佑Ⅱ】生效，无视撞组，强制收卡！');
       if(tableCards.length>0){
@@ -1027,9 +1097,11 @@ async function handleTableStateCheck(player){
     await playSfx('collision');
     incrementSkill(player);
     const lastIdx=tableCards.length-1;
+    const dupIdx=findDuplicateIndex();
     if(hasShieldOnTable()){ handleShieldProtection(player); }
     else{ discardTableCards(); }
-    await zoomCardAnimate(lastIdx);
+    zoomCardAnimate(lastIdx);
+    if(dupIdx>=0) zoomCardAnimate(dupIdx);
     await sleep(1200);
     renderAll();
     effectProcessing=false;
@@ -1077,6 +1149,7 @@ async function drawCardFromDeck(){
   const card=deck.pop();
   tableCards.push(card);
   peekPreviewData=null;
+  if(current==='A') statDrawsA++; else statDrawsB++;
   const isReincarnation=current==='A'?reincarnationA:reincarnationB;
   if(isReincarnation&&card.value!==null){
     if(current==='A') reincarnationBonusA+=card.value; else reincarnationBonusB+=card.value;
@@ -1087,6 +1160,7 @@ async function drawCardFromDeck(){
   }
   await playSfx('draw');
   renderAll();
+  await animateDrawCardFly();
   const stateResult=await handleTableStateCheck(current);
   if(stateResult==='end') return 'end';
   if(isReincarnation) return 'normal';
@@ -1094,7 +1168,7 @@ async function drawCardFromDeck(){
 }
 
 async function playerDrawStart(){
-  if(effectProcessing){ log('功能卡正在发作，暂时不能抽卡');return; }
+  if(isBusy()){ log('游戏正忙，暂时不能抽卡');return; }
   if(deck.length===0){ log('牌堆已空，无法抽卡');return; }
   await keepDrawingCards();
 }
@@ -1111,7 +1185,7 @@ async function handlePeekDraw(){
 }
 
 async function collect(player){
-  if(effectProcessing){ log('功能卡正在发作，暂时不能收卡'); return; }
+  if(isBusy()){ log('游戏正忙，暂时不能收卡'); return; }
   const isReincarnation=player==='A'?reincarnationA:reincarnationB;
   if(isReincarnation){
     if(tableCards.length===0){ log('台面为空，无牌可收，【轮回】结束'); await endReincarnation(player,'收卡'); return; }
@@ -1238,8 +1312,15 @@ function startTurnUI(){
   const btnB=document.getElementById('btnSkillB');
   if(btnA){ btnA.textContent='⚡ 技能'; btnA.disabled=(current!=='A'); }
   if(btnB){ btnB.textContent='⚡ 技能'; btnB.disabled=(current!=='B'); }
+  const panelA=document.getElementById('panelA');
+  const panelB=document.getElementById('panelB');
+  if(panelA) panelA.classList.remove('pulse-turn');
+  if(panelB) panelB.classList.remove('pulse-turn');
+  const activePanel=current==='A'?panelA:panelB;
+  if(activePanel){ activePanel.classList.add('pulse-turn'); setTimeout(()=>activePanel.classList.remove('pulse-turn'),600); }
   setPrimaryDefault(); renderAll(); logHighlight('轮到 '+current+' 的回合'); incrementSkill(current);
   turnCount++;
+  statComboChain=0;
   log('── 第 '+turnCount+' 回合 ──');
 }
 
@@ -1311,6 +1392,7 @@ function executeSkill(player, skillId){
     return;
   }
   pendingSkill=null; secondaryRow.innerHTML='';
+  if(player==='A') statSkillsA++; else statSkillsB++;
   switch(skillId){
     case 'stealBook': doStealBook(player); break;
     case 'mediocrity': doMediocrity(player); break;
@@ -1468,6 +1550,7 @@ async function handlePendingGenerosity(slotEl){
   if(!chosen){ log('该卡组无卡牌'); return; }
   spendSkillEnergy(player,sk.cost);
   markSkillUsed(player);
+  if(player==='A') statSkillsA++; else statSkillsB++;
   const myIdx=hands[player].indexOf(chosen);
   hands[player].splice(myIdx,1); hands[opp].push(chosen);
   logImportant(player+' 使用【慷慨】！将 '+chosen.typeName+(chosen.value!==null?' '+chosen.value:'')+'（'+fixedSlotOrder[slotIdx].key+'组最小面值）给予 '+opp);
@@ -1483,38 +1566,27 @@ async function handlePendingGenerosity(slotEl){
 
 async function endReincarnation(player, triggeredBy){
   if(player==='A') reincarnationA=false; else reincarnationB=false;
-  const count=tableCards.length;
+  const savedCards=tableCards.slice();
   for(let i=tableCards.length-1;i>=0;i--){
     deck.push(tableCards[i]);
   }
   tableCards=[]; peekPreviewData=null;
-  logImportant(player+' 【轮回】结束（'+triggeredBy+'），'+count+' 张桌面卡倒序放回牌堆');
-  if(triggeredBy==='收卡'){
-    if(count>0){
-      await showReincarnationPick(player);
-    }
+  logImportant(player+' 【轮回】结束（'+triggeredBy+'），'+savedCards.length+' 张桌面卡倒序放回牌堆');
+  if(triggeredBy==='收卡' && savedCards.length>0){
+    await showReincarnationPick(player, savedCards);
   }
   renderAll();
   effectProcessing=false;
   await endTurnNormally();
 }
 
-function showReincarnationPick(player){
+function showReincarnationPick(player, savedCards){
   return new Promise((resolve)=>{
-    if(tableCards.length>0){
-      log('桌面卡已回牌堆（选择仅用于加分记名）');
-      resolve(); return;
-    }
+    const cardsWithValue=savedCards.filter(c=>c.value!==null).slice(0,8);
+    if(cardsWithValue.length===0){ resolve(); return; }
     secondaryRow.innerHTML='<span style="font-weight:bold;">【轮回】选择一张桌面卡加入手牌并加分</span> <button class="btn btn-secondary" data-action="cancelReincarnation">跳过</button>';
-    const cardsBack=[];
-    for(let i=deck.length-1;i>=0&&cardsBack.length<8;i--){
-      if(deck[i].value!==null) cardsBack.push({card:deck[i],deckIdx:i});
-    }
-    if(cardsBack.length===0){ secondaryRow.innerHTML=''; resolve(); return; }
-    pendingSkill={skillId:'reincarnation_pick',player,cardsBack};
-    const dummyCards=[];
-    for(const {card} of cardsBack) dummyCards.push(card);
-    tableCards.push(...dummyCards);
+    pendingSkill={skillId:'reincarnation_pick',player,cardsBack:cardsWithValue};
+    tableCards.push(...cardsWithValue);
     renderTable();
     tableEl.querySelectorAll('.table-card').forEach(el=>{
       el.classList.add('highlight-table-card');
@@ -1525,10 +1597,7 @@ function showReincarnationPick(player){
       if(tc){
         const idx=parseInt(tc.dataset.index);
         const card=tableCards[idx];
-        for(let i=tableCards.length-1;i>=0;i--){
-          if(tableCards[i]===card){ deck.push(tableCards[i]); break; }
-        }
-        tableCards=[];
+        tableCards=tableCards.filter(c=>c!==card);
         hands[player].push(card);
         scores[player]+=(card.value||0);
         updateScores();
@@ -1550,12 +1619,21 @@ function showReincarnationPick(player){
   });
 }
 
+function toggleLog(){
+  const logEl=document.getElementById('log');
+  const btn=document.getElementById('btnLogToggle');
+  const collapsed=logEl.classList.toggle('collapsed');
+  btn.textContent=collapsed?'📋':'📋';
+  btn.title=collapsed?'展开日志':'收起日志';
+}
+
 const BUTTON_ACTIONS = {
   btnStart: ()=>openCustomModal(),
   btnReset: ()=>{ initGame(); log('游戏已重置'); },
   btnRules: ()=>openModal('modalRules'),
   btnSettings: ()=>openModal('modalSettings'),
   btnScoreMode: ()=>openModal('modalGame'),
+  btnLogToggle: ()=>toggleLog(),
   btnConfirmCustom: ()=>confirmCustomStart(),
   btnSkillA: ()=>showSkillPanel('A'),
   btnSkillB: ()=>showSkillPanel('B'),
@@ -1781,6 +1859,7 @@ document.addEventListener('click',async (e)=>{
 
   const btn=e.target.closest('button');
   if(!btn) return;
+  if(isBusy() && !btn.classList.contains('draft-btn') && !btn.classList.contains('draft-pool-btn') && !btn.dataset.guess && !btn.id.startsWith('btnLogToggle')) return;
 
   if(btn.classList.contains('draft-btn') && btn.dataset.skill){
     handleDraftPick(btn.dataset.skill);
@@ -1822,7 +1901,7 @@ async function handlePendingSteal(slotEl){
   logImportant(current+' 夺取了 '+opponent+' 的 '+chosen.typeName+(chosen.value!==null?' '+chosen.value:'')+'（'+fixedSlotOrder[slotIdx].key+'组，最小面值）');
   clearHighlights(); pendingMode=null;
   renderAll();
-  await animateCardToTable(opponent);
+  await animateCardToTable(slotEl);
   await afterPlaceCheck();
 }
 
@@ -1836,7 +1915,7 @@ async function handlePendingSub(slotEl){
   logImportant(current+' 替身：从手牌抽取 '+chosen.typeName+(chosen.value!==null?' '+chosen.value:'')+'（'+fixedSlotOrder[slotIdx].key+'组，最小面值）');
   clearHighlights(); pendingMode=null;
   renderAll();
-  await animateCardToTable(current);
+  await animateCardToTable(slotEl);
   await afterPlaceCheck();
 }
 
