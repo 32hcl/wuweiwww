@@ -109,6 +109,39 @@ body::before{
     transform:translateY(2px);
     box-shadow:0 1px 0 #333;
 }
+/* 手机端日志栏（PC默认隐藏） */
+.log-bar{display:none;}
+.btn-log-toggle,.btn-settings{
+    width:36px;height:36px;padding:0;border-radius:50%;
+    border:3px solid #333;cursor:pointer;
+    box-shadow:0 3px 0 #333;
+    transition:all .12s cubic-bezier(.4,0,.2,1);
+    font-family:inherit;
+    display:flex;align-items:center;justify-content:center;
+}
+.btn-log-toggle{background:linear-gradient(180deg, #fff9c4, #ffe082);font-size:16px;}
+.btn-log-toggle:hover{transform:translateY(-2px);box-shadow:0 5px 0 #333;}
+.btn-log-toggle:active{transform:translateY(1px);box-shadow:0 1px 0 #333;}
+.btn-settings{background:linear-gradient(180deg, #e0e0e0, #bdbdbd);font-size:16px;}
+.btn-settings:hover{transform:translateY(-2px);box-shadow:0 5px 0 #333;}
+.btn-settings:active{transform:translateY(1px);box-shadow:0 1px 0 #333;}
+.top-log{transition:height .3s ease, padding .3s ease, opacity .3s ease;}
+.top-log.collapsed{height:0;padding:0;margin:0;opacity:0;overflow:hidden;}
+/* 设置操作按钮网格 */
+.settings-actions-grid{
+    display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;
+}
+.settings-actions-grid .btn{
+    height:44px;border-radius:16px;border:3px solid #333;
+    font-size:14px;font-weight:700;cursor:pointer;
+    box-shadow:0 4px 0 #333;
+    transition:all .12s cubic-bezier(.4,0,.2,1);
+    font-family:inherit;
+}
+.settings-actions-grid .btn-primary{background:linear-gradient(180deg, #ffd54f, #ffb300);color:#2a1a0a;}
+.settings-actions-grid .btn-secondary{background:linear-gradient(180deg, #e0e0e0, #bdbdbd);color:#333;}
+.settings-actions-grid .btn:hover{transform:translateY(-2px);box-shadow:0 6px 0 #333;}
+.settings-actions-grid .btn:active{transform:translateY(2px);box-shadow:0 1px 0 #333;}
 .top-log{
     flex:1;
     background:#fffef5;
@@ -171,6 +204,14 @@ body::before{
     0%,100%{transform:rotateX(2deg) translateY(0);}
     30%{transform:rotateX(2deg) translateY(-10px);}
     60%{transform:rotateX(2deg) translateY(-3px);}
+}
+.col.player-panel.pulse-turn{
+    animation:pulseTurn .6s ease-out;
+}
+@keyframes pulseTurn{
+    0%{box-shadow:0 0 0 0 rgba(255,64,129,0.6),0 8px 0 #333}
+    50%{box-shadow:0 0 0 16px rgba(255,64,129,0.15),0 8px 0 #333}
+    100%{box-shadow:0 0 0 0 rgba(255,64,129,0),0 8px 0 #333}
 }
 
 .controls-box{
@@ -333,8 +374,8 @@ body::before{
     animation:cardPopIn .4s cubic-bezier(.4,0,.2,1);
 }
 @keyframes cardPopIn{
-    0%{transform:scale(0) rotate(180deg);opacity:0;}
-    60%{transform:scale(1.15) rotate(-5deg);opacity:1;}
+    0%{transform:scale(0) rotate(180deg);}
+    60%{transform:scale(1.15) rotate(-5deg);}
     100%{transform:scale(1) rotate(0deg);}
 }
 .table-card::before{
@@ -490,6 +531,8 @@ body::before{
 
 /* Responsive tweaks */
 @media (max-width: 720px){
+    .log-wrap{display:none;}
+    .log-bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;}
     .grid{grid-template-columns:1fr;}
     .hand-grid{grid-template-columns:1fr;}
     .tablecards{grid-template-columns:repeat(2, 1fr);}
@@ -552,6 +595,44 @@ h3{
     color:#5d4037;
     letter-spacing:2px;
     text-shadow:2px 2px 0 rgba(0,0,0,0.1);
+}
+
+/* 横屏：三列紧凑布局，贴近PC */
+@media (orientation: landscape) and (max-height: 500px){
+    .game-wrap{padding:2px 4px;}
+    .log-bar{margin-bottom:2px;}
+    .btn-log-toggle,.btn-settings{width:28px;height:28px;font-size:13px;border-width:2px;box-shadow:0 2px 0 #333;}
+    .top-log{height:0;padding:0;margin:0;opacity:0;}
+    .top-log:not(.collapsed){height:auto;max-height:40px;padding:3px 6px;margin:0;opacity:1;font-size:10px;border-radius:8px;border-width:2px;}
+    .col{padding:4px 6px;border-radius:10px;border-width:2px;box-shadow:0 3px 0 #333;}
+    .col.player-panel.active-turn{border-width:3px;box-shadow:0 0 0 3px rgba(255,64,129,0.2),0 3px 0 #333;}
+    .status{font-size:11px;}
+    .hand-grid{grid-template-columns:repeat(4,1fr);gap:3px;}
+    .hand-slot{min-height:36px;padding:2px 4px;font-size:8px;border-radius:8px;border-width:2px;box-shadow:0 2px 0 #333;}
+    .slot-title{font-size:9px;margin-bottom:1px;}
+    .slot-line{font-size:8px;}
+    .hand-stat-text{font-size:9px;margin:1px 0 2px;}
+    .skill-bar-wrap{padding:1px 4px;gap:3px;margin-top:2px;border-radius:8px;}
+    .skill-bar-label{font-size:9px;}
+    .skill-bar-track{height:8px;}
+    .skill-bar-val{font-size:9px;min-width:20px;}
+    .player-buttons{margin-top:4px;gap:3px;}
+    .btn-player{height:26px;font-size:10px;border-radius:10px;border-width:2px;box-shadow:0 2px 0 #333;}
+    #btnSkillA,#btnSkillB{font-size:10px;}
+    .controls-box{height:auto;min-height:40px;padding:4px 6px;border-radius:10px;border-width:2px;box-shadow:0 3px 0 #333;}
+    .primary-row{padding:4px 6px;gap:3px;border-radius:8px;}
+    .ctrl-left .btn,.ctrl-right .btn{min-width:36px;padding:3px 6px;font-size:9px;border-radius:8px;border-width:2px;box-shadow:0 2px 0 #333;}
+    .ctrl-center{font-size:10px;gap:2px;}
+    .ctrl-center .ctrl-turn{min-width:36px;padding:3px 6px;font-size:9px;border-radius:8px;border-width:2px;box-shadow:0 2px 0 #333;}
+    .ctrl-center .btn{min-width:36px;padding:3px 6px;font-size:9px;}
+    .secondary-row{height:24px;padding:2px;font-size:9px;}
+    .btn{padding:3px 8px;font-size:9px;border-radius:10px;border-width:2px;box-shadow:0 2px 0 #333;}
+    h3{font-size:11px;margin:2px 0!important;}
+    .tablecards{gap:3px;padding:4px;min-height:40px;border-radius:10px;border-width:2px;grid-template-columns:repeat(4,1fr);box-shadow:inset 0 1px 4px rgba(0,0,0,0.1),0 3px 0 #333;}
+    .table-card{min-height:30px;padding:2px 4px;font-size:9px;border-radius:6px;border-width:2px;box-shadow:0 2px 0 #333;}
+    .table-card:hover{transform:translateY(-1px);box-shadow:0 3px 0 #333;}
+    .deck-info{font-size:9px;margin-top:2px;padding:2px;border-radius:8px;border-width:2px;}
+    #scoreA,#scoreB{font-size:13px;}
 }
 
 /* Prevent overly large scaling on very short viewports */
@@ -1050,3 +1131,4 @@ h3{
 .victory-emoji{font-size:80px;margin-bottom:10px;}
 .victory-text{font-size:28px;font-weight:bold;color:#e65100;margin-bottom:10px;}
 .victory-scores{font-size:20px;color:#5d4037;margin-bottom:20px;}
+.victory-stats{font-size:14px;color:#8d6e63;line-height:1.8;margin-top:8px;padding:12px;background:#fff;border-radius:12px;border:2px dashed #e0c9a6;}
