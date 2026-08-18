@@ -26,6 +26,10 @@
             <button class="btn" id="btnScoreMode">游戏模式</button>
         </div>
     </div>
+    <div class="log-bar">
+        <button class="btn btn-log-toggle" id="btnLogToggle" title="展开日志">📋</button>
+        <button class="btn btn-settings" id="btnSettings" title="设置">⚙️</button>
+    </div>
 
     <div class="grid">
         <div class="col player-panel" id="panelA">
@@ -110,6 +114,7 @@
     <div class="modal-tabs">
       <button class="modal-tab active" data-tab="settings-game">🎮 游戏模式</button>
       <button class="modal-tab" data-tab="settings-sound">🔊 音效设置</button>
+      <button class="modal-tab" data-tab="settings-actions">🎮 操作</button>
       <button class="modal-tab" data-tab="settings-about">💌 致玩家</button>
     </div>
     <div class="modal-body">
@@ -143,6 +148,15 @@
           <button class="bgm-btn bgm-play" id="bgmPlay">▶</button>
           <button class="bgm-btn" id="bgmNext">▶▶</button>
           <span class="bgm-now" id="bgmNow">未播放</span>
+        </div>
+      </div>
+      <div class="modal-panel" id="settings-actions">
+        <h3>游戏操作</h3>
+        <div class="settings-actions-grid">
+          <button class="btn btn-primary" onclick="closeModal('modalSettings');openCustomModal();">自定义开局</button>
+          <button class="btn btn-secondary" onclick="closeModal('modalSettings');initGame();log('游戏已重置');">重置游戏</button>
+          <button class="btn btn-secondary" onclick="closeModal('modalSettings');openModal('modalRules');">规则说明</button>
+          <button class="btn btn-secondary" onclick="closeModal('modalSettings');openModal('modalGame');">游戏模式</button>
         </div>
       </div>
       <div class="modal-panel" id="settings-about">
